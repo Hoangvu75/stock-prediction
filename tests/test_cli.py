@@ -83,3 +83,63 @@ def test_compare_prints_a_row_per_symbol(
 def test_unknown_source_exits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(SystemExit):
         run_ingest(tmp_path, monkeypatch, "--source", "nope")
+
+
+def run_validate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, raw: pd.DataFrame) -> Path:
+    """300 rows by default, so one repaired row stays under the 0.5% limit."""
+    (tmp_path / "universe.yaml").write_text(UNIVERSE, encoding="utf-8")
+    (tmp_path / "listings.yaml").write_text("{}\n", encoding="utf-8")
+    raw.to_parquet(tmp_path / "prices_dnse.parquet")
+    output = tmp_path / "validated" / "prices.parquet"
+    argv = ["prog", "validate", "--universe", str(tmp_path / "universe.yaml")]
+    argv += ["--listings", str(tmp_path / "listings.yaml"), "--raw-dir", str(tmp_path)]
+    monkeypatch.setattr("sys.argv", [*argv, "--output", str(output)])
+    cli.main()
+    return output
+
+
+def raw_prices() -> pd.DataFrame:
+    return pd.concat([prices(s, [100.0] * 100) for s in ("AAA", "BBB", "CCC")], ignore_index=True)
+
+
+def test_validate_writes_repaired_prices(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    raw = raw_prices()
+    raw.loc[0, "high"] = 99.0
+
+    output = run_validate(tmp_path, monkeypatch, raw)
+
+    assert pd.read_parquet(output).loc[0, "high"] == 100.0
+    assert any(r.levelname == "WARNING" and "1 of 300" in r.getMessage() for r in caplog.records)
+
+
+def test_validate_refuses_a_source_that_needs_many_repairs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    raw = raw_prices()
+    raw.loc[[0, 1], "high"] = 99.0
+
+    with pytest.raises(SystemExit) as exit_info:
+        run_validate(tmp_path, monkeypatch, raw)
+
+    assert exit_info.value.code == 1
+    assert "needed repair" in caplog.text
+    assert not (tmp_path / "validated").exists()
+
+
+def test_validate_bad_data_exits_and_keeps_existing_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    output = tmp_path / "validated" / "prices.parquet"
+    output.parent.mkdir()
+    output.write_bytes(b"previous version")
+    raw = raw_prices()
+
+    with pytest.raises(SystemExit) as exit_info:
+        run_validate(tmp_path, monkeypatch, raw[raw["symbol"] != "CCC"])
+
+    assert exit_info.value.code == 1
+    assert "all_symbols_present" in caplog.text
+    assert output.read_bytes() == b"previous version"
+    assert list(output.parent.iterdir()) == [output]

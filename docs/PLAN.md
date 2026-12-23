@@ -51,7 +51,7 @@ Trọng tâm là học MLOps. Model đơn giản, hệ thống quanh nó phải 
 
 - Ngày 27/12/2022 có hai nến cho mỗi mã, một nến là bản dở dang. Giữ nến có volume lớn hơn.
 - Chỉ số VN-Index của DNSE thiếu 33 phiên có thật. Vì vậy **lịch giao dịch suy ra từ các cổ phiếu**, không từ chỉ số.
-- Vài chục dòng cũ có giá mở/đóng cửa nằm ngoài khoảng thấp-cao. Pandera sẽ bắt và ta quyết định cách xử lý.
+- 51 dòng (gần hết ở 2019-2020) có giá mở/đóng cửa nằm ngoài khoảng thấp-cao, lệch tối đa 2,75%. Lệnh `validate` nới khoảng thấp-cao cho chứa hai giá đó và ghi cảnh báo.
 
 **Đặc thù thị trường Việt Nam:**
 
@@ -195,8 +195,9 @@ Mỗi phase chỉ xong khi đạt hết điều kiện ở mục "Xong khi".
 
 - Ingest qua interface `PriceSource` (đổi nguồn không phải sửa phần còn lại), có retry. ✅
 - Hai nguồn DNSE và Yahoo, báo cáo chỗ lệch nhau; config rổ VN30 có ngày hiệu lực. ✅
-- Lịch giao dịch suy ra từ dữ liệu cổ phiếu.
-- Schema Pandera (gồm luật biên độ giá), feature (return trễ, volatility, RSI, volume, thứ/tháng, VN-Index), test chống leakage.
+- Lịch giao dịch suy ra từ dữ liệu cổ phiếu. ✅
+- Schema Pandera, gồm luật biên độ giá theo sàn. ✅ Ghi chú: [notes/pandera.md](notes/pandera.md).
+- Feature (return trễ, volatility, RSI, volume, thứ/tháng, VN-Index), test chống leakage.
 - Baseline, LightGBM + Optuna, walk-forward, tracking bằng MLflow local.
 - DVC: `dvc.yaml` cho pipeline, remote tạm là một thư mục trên ổ D.
 - **Xong khi:** `dvc repro` chạy hết từ ingest đến evaluate; checkout lại version dữ liệu cũ thì ra đúng metric cũ; có bảng so sánh LightGBM với ba baseline, kể cả khi LightGBM thua.
@@ -217,6 +218,7 @@ Mỗi phase chỉ xong khi đạt hết điều kiện ở mục "Xong khi".
 - Đóng gói các bước thành image, CI build, scan và push theo digest.
 - WorkflowTemplate + CronWorkflow: luồng hằng ngày (ingest, predict) và hằng tuần (train). Đặt timezone `Asia/Ho_Chi_Minh`, tự bỏ qua ngày nghỉ.
 - Bước train đóng băng dữ liệu bằng DVC và đẩy Git tag.
+- So phiên mới nhất với một lịch giao dịch độc lập. Lệnh `validate` không thấy được trường hợp mọi mã cùng thiếu một phiên.
 - Quality gate: tốt hơn baseline, không tệ hơn champion, đúng schema, đạt ngưỡng latency.
 - **Xong khi:** pipeline tự chạy theo lịch, backfill được một ngày bất kỳ, model kém bị gate chặn.
 
@@ -291,3 +293,4 @@ Mỗi phase chỉ xong khi đạt hết điều kiện ở mục "Xong khi".
 - 2026-12-23: Phase 0. Cài uv, Python 3.12, đặt giới hạn RAM cho WSL2, tạo hai repo public, khung project, pre-commit và CI (lint, test, quét secret).
 - 2026-12-23: Phase 1, phần 1. Lấy dữ liệu từ DNSE, đối chiếu với Yahoo, rổ VN30 theo ngày hiệu lực. Bắt đầu dùng Cursor viết code, Claude review.
 - 2026-12-23: chuyển môi trường Python sang WSL, gỡ uv khỏi Windows.
+- 2026-12-23: Phase 1, phần 2. Lệnh `validate` bằng Pandera. Phá thử dữ liệu theo 8 kiểu: bắt được 5, lọt 3 (đã ghi vào ghi chú).
