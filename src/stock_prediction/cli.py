@@ -17,12 +17,18 @@ from stock_prediction.data.sources import (
     YahooSource,
     latest_complete_day,
 )
+from stock_prediction.data.validate import InvalidPricesError, repair_ohlc, validate_prices
+from stock_prediction.listings import load_listings
 from stock_prediction.universe import Universe
+
+logger = logging.getLogger(__name__)
 
 SOURCES: dict[str, Callable[[httpx.Client], PriceSource]] = {
     "dnse": DnseSource,
     "yahoo": YahooSource,
 }
+# A source that needs more repairs than this is broken and should not be patched silently.
+MAX_REPAIRED_SHARE = 0.005
 
 
 def _prices_path(raw_dir: Path, source: str) -> Path:
@@ -45,6 +51,25 @@ def compare(args: argparse.Namespace) -> None:
     print(compare_sources(primary, other).to_string())
 
 
+def validate(args: argparse.Namespace) -> None:
+    symbols = Universe.load(args.universe).all_symbols()
+    listings = load_listings(args.listings)
+    prices, repaired = repair_ohlc(pd.read_parquet(_prices_path(args.raw_dir, "dnse")))
+    count = int(repaired.sum())
+    level = logging.WARNING if count else logging.INFO
+    logger.log(level, "widened high/low to include open/close on %d of %d rows", count, len(prices))
+    try:
+        if count > MAX_REPAIRED_SHARE * len(prices):
+            raise InvalidPricesError(
+                f"{count} of {len(prices)} rows needed repair, more than {MAX_REPAIRED_SHARE:.1%}"
+            )
+        validated = validate_prices(prices, symbols, listings)
+    except InvalidPricesError as error:
+        logger.error("%s", error)
+        raise SystemExit(1) from None
+    write_atomically(validated, args.output)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="stock-prediction")
     commands = parser.add_subparsers(required=True)
@@ -60,6 +85,13 @@ def build_parser() -> argparse.ArgumentParser:
     command = commands.add_parser("compare", help="cross-check DNSE against Yahoo")
     command.add_argument("--raw-dir", type=Path, default=Path("data/raw"))
     command.set_defaults(run=compare)
+
+    command = commands.add_parser("validate", help="repair and validate DNSE prices")
+    command.add_argument("--universe", type=Path, default=Path("config/universe.yaml"))
+    command.add_argument("--listings", type=Path, default=Path("config/listings.yaml"))
+    command.add_argument("--raw-dir", type=Path, default=Path("data/raw"))
+    command.add_argument("--output", type=Path, default=Path("data/validated/prices.parquet"))
+    command.set_defaults(run=validate)
     return parser
 
 
