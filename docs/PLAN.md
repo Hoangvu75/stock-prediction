@@ -168,6 +168,8 @@ Mỗi phase chỉ xong khi đạt hết điều kiện ở mục "Xong khi".
 
 ### Cách học công cụ mới
 
+Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính, ghi chú ngắn. Phần MLOps thì học kỹ và có bài thực hành.
+
 Áp dụng cho mọi công cụ trong bảng dưới, theo bốn bước:
 
 1. **Khái niệm:** nó giải quyết vấn đề gì, không có nó thì sao.
@@ -198,7 +200,8 @@ Mỗi phase chỉ xong khi đạt hết điều kiện ở mục "Xong khi".
 - Lịch giao dịch suy ra từ dữ liệu cổ phiếu. ✅
 - Schema Pandera, gồm luật biên độ giá theo sàn. ✅ Ghi chú: [notes/pandera.md](notes/pandera.md).
 - 18 feature (return trễ, volatility, RSI, volume, thị trường chung, thứ/tháng) và target 5 phiên, test chống leakage. ✅ Ghi chú: [notes/features-and-leakage.md](notes/features-and-leakage.md).
-- Baseline, LightGBM + Optuna, walk-forward, tracking bằng MLflow local.
+- Ba baseline và walk-forward theo từng nửa năm, để dành 2026 làm holdout. ✅ Ghi chú: [notes/evaluation.md](notes/evaluation.md).
+- LightGBM + Optuna, backtest có tính phí, tracking bằng MLflow local.
 - DVC: `dvc.yaml` cho pipeline, remote tạm là một thư mục trên ổ D.
 - **Xong khi:** `dvc repro` chạy hết từ ingest đến evaluate; checkout lại version dữ liệu cũ thì ra đúng metric cũ; có bảng so sánh LightGBM với ba baseline, kể cả khi LightGBM thua.
 - **Học:** time-series CV, leakage, experiment tracking.
@@ -295,3 +298,4 @@ Mỗi phase chỉ xong khi đạt hết điều kiện ở mục "Xong khi".
 - 2026-12-23: chuyển môi trường Python sang WSL, gỡ uv khỏi Windows.
 - 2026-12-23: Phase 1, phần 2. Lệnh `validate` bằng Pandera. Phá thử dữ liệu theo 8 kiểu: bắt được 5, lọt 3 (đã ghi vào ghi chú).
 - 2026-12-23: Phase 1, phần 3. Lệnh `features`. Cài thử 5 kiểu leakage, test bắt được cả 5. Thị trường chung tính bằng trung bình các mã, vì chuỗi VN-Index của DNSE thiếu phiên. Mã ngừng giao dịch để chuyển sàn không có feature cho đến khi đủ 61 phiên liên tục.
+- 2026-12-23: Phase 1, phần 4. Lệnh `evaluate`. Không baseline nào có sai số thấp hơn "giá đứng yên"; Ridge có Rank IC 0,034, là mốc cho LightGBM.

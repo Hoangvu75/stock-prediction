@@ -10,6 +10,7 @@ dependencies = [
     "pandera[pandas]>=0.37.1",
     "pyarrow>=27.0.0",
     "pyyaml>=6.0.5",
+    "scikit-learn>=1.10.0",
     "tenacity>=9.2.1",
     "tzdata>=2026.6",
 ]
@@ -49,6 +50,10 @@ select = ["E", "F", "W", "I", "UP", "B", "S", "DTZ", "PD", "RUF"]
 [tool.mypy]
 strict = true
 files = ["src", "tests"]
+
+[[tool.mypy.overrides]]
+module = ["sklearn.*", "scipy.*"] # published without type hints
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

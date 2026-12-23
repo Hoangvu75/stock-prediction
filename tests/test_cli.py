@@ -3,10 +3,14 @@ from datetime import date
 from pathlib import Path
 
 import httpx
+import numpy as np
 import pandas as pd
 import pytest
 
 from stock_prediction import cli
+from stock_prediction.evaluation import HOLDOUT_START
+from stock_prediction.features import FEATURES
+from stock_prediction.models import BASELINES
 
 UNIVERSE = """\
 index: TEST
@@ -161,3 +165,30 @@ def test_features_writes_features_and_target(
     assert len(pd.read_parquet(tmp_path / "features" / "target.parquet")) == 3 * 95
     assert "features: 120 rows, 2026-03-06 to 2026-04-14" in caplog.text
     assert "target: 285 rows" in caplog.text
+
+
+def test_evaluate_writes_predictions_of_every_baseline_before_the_holdout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO)
+    rng = np.random.default_rng(0)
+    days = pd.bdate_range("2024-07-01", "2026-03-31")
+    index = pd.MultiIndex.from_product([["AAA", "BBB", "CCC"], days], names=["symbol", "date"])
+    values = rng.normal(0, 1, (len(index), len(FEATURES)))
+    features = pd.DataFrame(values, index=index, columns=list(FEATURES)).reset_index()
+    target = features[["symbol", "date"]].assign(target=rng.normal(0, 0.03, len(features)))
+    features.to_parquet(tmp_path / "features.parquet")
+    # as from build_target: the last sessions have no target yet
+    target[target["date"] < days[-5]].to_parquet(tmp_path / "target.parquet")
+    argv = ["prog", "evaluate", "--features-dir", str(tmp_path)]
+    monkeypatch.setattr("sys.argv", [*argv, "--output-dir", str(tmp_path / "evaluation")])
+
+    cli.main()
+
+    assert [path.name for path in (tmp_path / "evaluation").iterdir()] == ["predictions.parquet"]
+    predictions = pd.read_parquet(tmp_path / "evaluation" / "predictions.parquet")
+    assert list(predictions["model"].unique()) == list(BASELINES)
+    assert set(predictions["fold"]) == {"2025H1", "2025H2"}
+    assert predictions["date"].max() < HOLDOUT_START
+    assert "score by model" in caplog.text
+    assert "rank_ic per fold" in caplog.text
