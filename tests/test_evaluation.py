@@ -1,4 +1,5 @@
 import itertools
+from collections.abc import Mapping
 
 import numpy as np
 import numpy.typing as npt
@@ -136,6 +137,7 @@ def test_no_future_value_changes_a_prediction() -> None:
 class TargetBlind:
     """Fails if it is given the target to predict from."""
 
+    params: Mapping[str, float] = {}
     created = 0
 
     def __init__(self) -> None:

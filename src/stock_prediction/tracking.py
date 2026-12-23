@@ -1,0 +1,60 @@
+"""Records evaluations in MLflow, so that every score can be traced to its code and data.
+
+MLflow reads MLFLOW_TRACKING_URI; without it, runs go to mlflow.db in the working directory.
+"""
+
+import hashlib
+from collections.abc import Callable, Mapping
+from pathlib import Path
+
+import git
+import mlflow
+import pandas as pd
+
+from stock_prediction.evaluation import FIRST_TEST, HOLDOUT_START, score
+from stock_prediction.models import Model
+from stock_prediction.target import HORIZON
+
+EXPERIMENT = "walk-forward"
+
+
+def version_tags(files: list[Path]) -> dict[str, str]:
+    """Whether the code has uncommitted changes, and a hash of each data file."""
+    # MLflow records the commit by itself, but not that the code differs from it
+    repo = git.Repo(__file__, search_parent_directories=True)
+    tags = {"git_dirty": str(repo.is_dirty(untracked_files=True)).lower()}
+    for file in files:
+        # MLflow's own dataset digest covers only a sample of the rows. DVC identifies a file
+        # by its MD5 too.
+        digest = hashlib.md5(file.read_bytes(), usedforsecurity=False).hexdigest()
+        tags[f"{file.stem}_md5"] = digest
+    return tags
+
+
+def log_evaluation(
+    predictions: pd.DataFrame, models: Mapping[str, Callable[[], Model]], files: list[Path]
+) -> None:
+    """One MLflow run per model: its parameters, scores, rank IC per fold and versions."""
+    mlflow.set_experiment(EXPERIMENT)
+    tags = version_tags(files)
+    overall = score(predictions, ["model"]).set_index("model")
+    per_fold = score(predictions, ["model", "fold"])
+    for name, make_model in models.items():
+        folds = per_fold[per_fold["model"] == name].drop(columns="model")
+        with mlflow.start_run(run_name=name, tags=tags):
+            mlflow.log_params(
+                {
+                    "model": name,
+                    **make_model().params,
+                    "horizon": HORIZON,
+                    "first_test": FIRST_TEST.date(),
+                    "holdout_start": HOLDOUT_START.date(),
+                }
+            )
+            # A model without a direction or a ranking has no such metric
+            scores = overall.loc[name].dropna().to_dict()
+            mlflow.log_metrics({str(metric): float(value) for metric, value in scores.items()})
+            for step, rank_ic in enumerate(folds["rank_ic"]):
+                if pd.notna(rank_ic):
+                    mlflow.log_metric("fold_rank_ic", rank_ic, step=step)
+            mlflow.log_text(folds.to_csv(index=False), "folds.csv")

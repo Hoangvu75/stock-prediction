@@ -180,6 +180,7 @@ def test_evaluate_writes_predictions_of_every_baseline_before_the_holdout(
     features.to_parquet(tmp_path / "features.parquet")
     # as from build_target: the last sessions have no target yet
     target[target["date"] < days[-5]].to_parquet(tmp_path / "target.parquet")
+    monkeypatch.chdir(tmp_path)  # MLflow's default store is in the working directory
     argv = ["prog", "evaluate", "--features-dir", str(tmp_path)]
     monkeypatch.setattr("sys.argv", [*argv, "--output-dir", str(tmp_path / "evaluation")])
 
@@ -192,3 +193,4 @@ def test_evaluate_writes_predictions_of_every_baseline_before_the_holdout(
     assert predictions["date"].max() < HOLDOUT_START
     assert "score by model" in caplog.text
     assert "rank_ic per fold" in caplog.text
+    assert (tmp_path / "mlflow.db").exists()
