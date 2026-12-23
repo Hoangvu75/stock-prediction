@@ -185,7 +185,7 @@ Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính,
 - 18 feature (return trễ, volatility, RSI, volume, thị trường chung, thứ/tháng) và target 5 phiên, test chống leakage. ✅ Ghi chú: [notes/features-and-leakage.md](notes/features-and-leakage.md).
 - Ba baseline và walk-forward theo từng nửa năm, để dành 2026 làm holdout. ✅ Ghi chú: [notes/evaluation.md](notes/evaluation.md).
 - MLflow local: mỗi lần đánh giá được ghi lại kèm tham số, điểm, commit và hash dữ liệu. ✅ Ghi chú: [notes/mlflow.md](notes/mlflow.md).
-- MLflow model registry: train, đăng ký phiên bản model, alias `champion`.
+- MLflow model registry: `train` đăng ký version, `promote` chuyển alias `champion`, `predict` dùng champion. Code chưa commit thì không được đăng ký. ✅ Ghi chú: phần 2 của [notes/mlflow.md](notes/mlflow.md).
 - LightGBM + Optuna, backtest có tính phí.
 - DVC: `dvc.yaml` cho pipeline, remote tạm là một thư mục trên ổ D.
 - **Xong khi:** `dvc repro` chạy hết từ ingest đến evaluate; checkout lại version dữ liệu cũ thì ra đúng metric cũ; có bảng so sánh LightGBM với ba baseline, kể cả khi LightGBM thua.
@@ -285,3 +285,4 @@ Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính,
 - 2026-12-23: Phase 1, phần 3. Lệnh `features`. Cài thử 5 kiểu leakage, test bắt được cả 5. Thị trường chung tính bằng trung bình các mã, vì chuỗi VN-Index của DNSE thiếu phiên. Mã ngừng giao dịch để chuyển sàn không có feature cho đến khi đủ 61 phiên liên tục.
 - 2026-12-23: Phase 1, phần 4. Lệnh `evaluate`. Không baseline nào có sai số thấp hơn "giá đứng yên"; Ridge có Rank IC 0,034, là mốc cho LightGBM.
 - 2026-12-23: Phase 1, phần 5. Ghi mọi lần đánh giá vào MLflow. MLflow server mặc định tốn khoảng 2,6GB RAM; đặt `MLFLOW_SERVER_ENABLE_JOB_EXECUTION=false` thì còn 0,5GB, nhớ dùng ở Phase 2.
+- 2026-12-24: Phase 1, phần 6. Model registry với ba lệnh `train`, `promote`, `predict`. Tạm dùng Ridge làm model đầu tiên; LightGBM sẽ thay sau.
