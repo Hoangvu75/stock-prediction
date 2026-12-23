@@ -6,7 +6,7 @@ It runs on Kubernetes and is deployed entirely through GitOps.
 The model is deliberately simple. The focus is the system around it: data validation, versioning,
 automated training, canary releases, monitoring and retraining.
 
-> **Status:** Phase 1, building the model locally. Price ingestion, validation and features work; nothing is deployed yet.
+> **Status:** Phase 1, building the model locally. Price ingestion, validation, features and baseline evaluation work; nothing is deployed yet.
 >
 > This is a learning project, not investment advice.
 
@@ -50,6 +50,7 @@ uv run stock-prediction ingest --source yahoo   # for cross-checking only
 uv run stock-prediction compare
 uv run stock-prediction validate                # writes data/validated/, or fails with a report
 uv run stock-prediction features                # writes features and the target to data/features/
+uv run stock-prediction evaluate                # walk-forward scores of the baselines
 ```
 
 Everything under `data/` stays on your machine and is never committed. Yahoo data is for personal use only.
