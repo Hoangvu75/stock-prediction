@@ -6,7 +6,7 @@ It runs on Kubernetes and is deployed entirely through GitOps.
 The model is deliberately simple. The focus is the system around it: data validation, versioning,
 automated training, canary releases, monitoring and retraining.
 
-> **Status:** Phase 1, building the model locally. Price ingestion, validation, features and baseline evaluation work; nothing is deployed yet.
+> **Status:** Phase 1, building the model locally. Price ingestion, validation, features and baseline evaluation with MLflow tracking work; nothing is deployed yet.
 >
 > This is a learning project, not investment advice.
 
@@ -50,7 +50,14 @@ uv run stock-prediction ingest --source yahoo   # for cross-checking only
 uv run stock-prediction compare
 uv run stock-prediction validate                # writes data/validated/, or fails with a report
 uv run stock-prediction features                # writes features and the target to data/features/
-uv run stock-prediction evaluate                # walk-forward scores of the baselines
+uv run stock-prediction evaluate                # walk-forward scores of the baselines, recorded in MLflow
+```
+
+To browse the recorded evaluations, start MLflow and open <http://localhost:5000>. The variable turns off
+background workers that this project does not need, which saves about 2 GB of memory.
+
+```sh
+MLFLOW_SERVER_ENABLE_JOB_EXECUTION=false uv run mlflow server --workers 1
 ```
 
 Everything under `data/` stays on your machine and is never committed. Yahoo data is for personal use only.
