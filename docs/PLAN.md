@@ -159,6 +159,7 @@ i5-12400F (6 nhân/12 luồng), 32GB RAM, RTX 4070 SUPER, ổ C trống khoảng
 - WSL2 mặc định chỉ lấy khoảng một nửa RAM. Đặt `.wslconfig`: `memory=18GB`, `processors=10`, `swap=4GB`. Không lấy nhiều hơn, vì Windows và các ứng dụng đang mở cần khoảng 14GB.
 - Dữ liệu Docker đã nằm sẵn ở ổ D và đã dọn sạch ngày 2026-12-23. Distro Ubuntu của WSL vẫn nằm ở ổ C, nên không để dữ liệu lớn trong đó.
 - Đo thực tế: kind + Cilium + cert-manager + KServe dùng khoảng 2GB. Ước tính toàn bộ stack 9-12GB, thêm khoảng 2GB lúc train; sẽ đo lại sau mỗi phase.
+- Môi trường làm việc là WSL (Ubuntu). Code nằm ở `/mnt/d`, còn `.venv` là symlink tới `~/.venvs/stock-prediction` để chạy nhanh hơn.
 - LightGBM chạy tốt trên CPU. GPU để dành cho LLM ở Phase 8, chạy bằng Ollama trên Windows để khỏi phải đưa GPU vào kind.
 
 ## 6. Các phase
@@ -289,3 +290,4 @@ Mỗi phase chỉ xong khi đạt hết điều kiện ở mục "Xong khi".
 - 2026-12-23: chốt VN30, DVC, Cilium, Vault. Thử Cilium + KServe trên cluster tạm (đã xóa) và so sánh chất lượng dữ liệu Yahoo với DNSE.
 - 2026-12-23: Phase 0. Cài uv, Python 3.12, đặt giới hạn RAM cho WSL2, tạo hai repo public, khung project, pre-commit và CI (lint, test, quét secret).
 - 2026-12-23: Phase 1, phần 1. Lấy dữ liệu từ DNSE, đối chiếu với Yahoo, rổ VN30 theo ngày hiệu lực. Bắt đầu dùng Cursor viết code, Claude review.
+- 2026-12-23: chuyển môi trường Python sang WSL, gỡ uv khỏi Windows.
