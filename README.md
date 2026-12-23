@@ -12,24 +12,18 @@ automated training, canary releases, monitoring and retraining.
 
 ## Planned architecture
 
-```mermaid
-flowchart LR
-    src[Price sources] --> ingest
+![Architecture: daily and training pipelines, serving, GitOps delivery and platform services on Kubernetes](docs/architecture.svg)
 
-    subgraph argo[Argo Workflows]
-        ingest --> validate[Validate<br/>Pandera] --> features
-        features --> predict[Batch predict]
-        features --> train[Train + tune<br/>LightGBM, Optuna]
-    end
-
-    ingest --> s3[(SeaweedFS + DVC)]
-    predict --> pg[(PostgreSQL)]
-    train --> mlflow[MLflow registry]
-    mlflow -->|passes quality gate| pr[Pull request<br/>to GitOps repo]
-    pr -->|merge| cd[Argo CD] -->|canary| kserve[KServe]
-    user[User] --> gw[Cilium Gateway] --> api[FastAPI] --> kserve
-    api --> pg
-```
+1. After the market closes, Argo Workflows downloads the day's prices.
+2. Pandera checks them. Bad data stops the run before anything is written.
+3. One shared package computes the features.
+4. Batch predictions go to PostgreSQL.
+5. Every week, or when drift is detected, training runs on a dataset frozen with DVC.
+6. A model that passes the quality gate is registered in MLflow.
+7. The pipeline opens a pull request with the new model version. It never deploys by itself.
+8. After the merge, Argo CD rolls the model out on KServe, first to 10% of requests.
+9. Users call the API, which reads the latest features from PostgreSQL and logs each prediction there.
+10. Evidently compares live data with training data and starts retraining when they drift apart.
 
 ## Design principles
 
