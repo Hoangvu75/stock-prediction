@@ -1,0 +1,10 @@
+# Stocks that traded on another exchange before moving to HOSE. A symbol that is not here has been
+# on HOSE for its whole history. The exchange matters because each one has its own daily price limit.
+ACB: { before: HNX, hose_since: 2020-12-09 }
+BSR: { before: UPCOM, hose_since: 2025-01-17 }
+DGC: { before: HNX, hose_since: 2020-07-28 }
+GVR: { before: UPCOM, hose_since: 2020-03-17 }
+LPB: { before: UPCOM, hose_since: 2020-11-09 }
+MCH: { before: UPCOM, hose_since: 2025-12-25 }
+SHB: { before: HNX, hose_since: 2021-10-11 }
+VIB: { before: UPCOM, hose_since: 2020-11-10 }
