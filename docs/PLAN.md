@@ -278,3 +278,4 @@ Mỗi phase chỉ xong khi đạt hết điều kiện ở mục "Xong khi".
 
 - 2026-12-23: lập kế hoạch.
 - 2026-12-23: chốt VN30, DVC, Cilium, Vault. Thử Cilium + KServe trên cluster tạm (đã xóa) và so sánh chất lượng dữ liệu Yahoo với DNSE.
+- 2026-12-23: Phase 0. Cài uv, Python 3.12, đặt giới hạn RAM cho WSL2, tạo hai repo public, khung project, pre-commit và CI (lint, test, quét secret).

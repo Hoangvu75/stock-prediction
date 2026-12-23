@@ -1,0 +1,43 @@
+[project]
+name = "stock-prediction"
+version = "0.1.0"
+description = "Production-style MLOps system forecasting VN30 stock returns"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "mypy>=2.5",
+    "pre-commit>=4.7",
+    "pytest>=9.2",
+    "pytest-cov>=7.1",
+    "ruff>=0.17.8",
+]
+
+[build-system]
+requires = ["uv_build>=0.14,<0.15"]
+build-backend = "uv_build"
+
+[tool.uv]
+required-version = ">=0.14"
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+# B: likely bugs, S: security, DTZ: naive datetimes (dangerous with market sessions),
+# PD: pandas pitfalls
+select = ["E", "F", "W", "I", "UP", "B", "S", "DTZ", "PD", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"] # assert is how pytest works
+
+[tool.mypy]
+strict = true
+files = ["src", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--strict-markers", "--strict-config", "--cov=stock_prediction", "--cov-report=term-missing"]
+xfail_strict = true
