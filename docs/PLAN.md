@@ -65,26 +65,9 @@ Trọng tâm là học MLOps. Model đơn giản, hệ thống quanh nó phải 
 
 ## 3. Kiến trúc
 
-```
-              CronWorkflow (Argo Workflows), chiều tối các ngày giao dịch, giờ Việt Nam
- DNSE/Yahoo ─> ingest ──> validate ──> features ──┬──> batch predict ──> Postgres
-                 │        (Pandera)       │       │
-                 v                        v       └──> train + tune (hằng tuần / khi drift)
-          SeaweedFS (S3): raw + feature ──> DVC version ──────┤
-                                                              v
-                                              MLflow: experiment, registry
-                                                              │ qua quality gate
-                                                              v
-                                              PR vào repo gitops (đổi model version)
-                                                              │ merge
-                                                              v
- user ──> Cilium Gateway ─> FastAPI ──> KServe <── Argo CD sync, canary
-                               │
-                               └──> Postgres (feature mới nhất, log dự đoán)
+![Sơ đồ kiến trúc](architecture.svg)
 
- Vault ──> Vault Secrets Operator ──> K8s Secret cho mọi thành phần
- Prometheus + Grafana + Evidently: hệ thống, drift, chất lượng model khi có nhãn thật
-```
+Giải thích từng bước nằm trong [README](../README.md#planned-architecture). Hai điểm không vẽ trong hình: pipeline hằng ngày chạy bằng CronWorkflow vào chiều tối các ngày giao dịch, giờ Việt Nam; và mọi thành phần nhận secret từ Vault qua Vault Secrets Operator.
 
 ### Bốn nguyên tắc
 
@@ -249,7 +232,7 @@ Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính,
 - Kyverno, ký image bằng cosign, CiliumNetworkPolicy (quan sát bằng Hubble), RBAC tối thiểu, securityContext.
 - Vault cấp tài khoản Postgres động, có thời hạn, thay cho mật khẩu cố định.
 - HPA/PDB, load test bằng k6, backup và restore Postgres.
-- Runbook, model card, sơ đồ kiến trúc trong README.
+- Runbook, model card.
 - **Xong khi:** image chưa ký bị từ chối; restore được Postgres từ backup; xóa pod bất kỳ mà API vẫn chạy.
 
 **Đến đây đã là một project hoàn chỉnh để đưa vào portfolio. Phase 7 và 8 là mở rộng.**
