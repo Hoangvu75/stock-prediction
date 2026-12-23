@@ -1,3 +1,4 @@
+import logging
 from datetime import date
 from pathlib import Path
 
@@ -143,3 +144,20 @@ def test_validate_bad_data_exits_and_keeps_existing_output(
     assert "all_symbols_present" in caplog.text
     assert output.read_bytes() == b"previous version"
     assert list(output.parent.iterdir()) == [output]
+
+
+def test_features_writes_features_and_target(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO)
+    raw_prices().to_parquet(tmp_path / "prices.parquet")
+    argv = ["prog", "features", "--prices", str(tmp_path / "prices.parquet")]
+    monkeypatch.setattr("sys.argv", [*argv, "--output-dir", str(tmp_path / "features")])
+
+    cli.main()
+
+    # 100 sessions per symbol: features need 61 of them, the target 5 more after each
+    assert len(pd.read_parquet(tmp_path / "features" / "features.parquet")) == 3 * 40
+    assert len(pd.read_parquet(tmp_path / "features" / "target.parquet")) == 3 * 95
+    assert "features: 120 rows, 2026-03-06 to 2026-04-14" in caplog.text
+    assert "target: 285 rows" in caplog.text
