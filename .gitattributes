@@ -1,0 +1,4 @@
+# Always LF, so scripts written on Windows still run in Linux containers
+* text=auto eol=lf
+*.png binary
+*.parquet binary

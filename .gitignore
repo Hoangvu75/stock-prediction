@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+
+# Data and models: versioned with DVC, never committed to Git
+/data/*
+!/data/*.dvc
+!/data/.gitignore
+/models/
+/mlruns/
+/mlartifacts/
+mlflow.db
+
+# Secrets and local config
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+kubeconfig*
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,280 @@
+# Stock Prediction MLOps: kế hoạch
+
+Cập nhật: 2026-12-23. Trạng thái: **đang làm Phase 0**.
+
+## 1. Mục tiêu
+
+Xây một hệ thống ML chạy trên K8s, deploy hoàn toàn bằng GitOps, tự chạy hằng ngày:
+lấy dữ liệu → kiểm tra → tính feature → train → đánh giá → đưa model lên production → giám sát → train lại.
+
+Trọng tâm là học MLOps. Model đơn giản, hệ thống quanh nó phải chuẩn. Đây không phải công cụ để giao dịch thật.
+
+## 2. Bài toán ML
+
+| Mục | Quyết định |
+|---|---|
+| Dữ liệu | Giá OHLCV theo ngày của 30 mã trong rổ VN30, khoảng 10 năm |
+| Dự đoán | Lợi suất (return) 5 phiên tới, có thể quy đổi ra giá để hiển thị |
+| Model | LightGBM, một model chung cho tất cả các mã |
+| Baseline | (1) return = 0, tức giá giữ nguyên; (2) return trung bình quá khứ; (3) hồi quy tuyến tính (Ridge) |
+| Metric | MAE của return, tỉ lệ đoán đúng chiều, rank IC (tương quan thứ hạng giữa dự đoán và thực tế), backtest có tính phí |
+
+**Vì sao không dự đoán thẳng giá:** giá ngày mai gần bằng giá hôm nay, nên model chỉ cần chép lại giá hôm nay là đã có R² rất cao. Biểu đồ trông đẹp nhưng model không dự đoán được gì.
+
+**Kỳ vọng thực tế:** tỉ lệ đoán đúng chiều thường chỉ nhỉnh hơn 50% một chút. Nếu thấy 60-70% trở lên thì gần như chắc chắn là lộ dữ liệu tương lai (leakage).
+
+**Quy tắc chống leakage:**
+
+- Chia train/test theo thời gian (walk-forward), không shuffle.
+- Bỏ trống ít nhất 5 phiên giữa train và test, vì nhãn nhìn trước 5 phiên.
+- Feature của ngày T chỉ dùng dữ liệu đến hết ngày T. Có unit test kiểm tra điều này.
+- Danh sách mã chọn theo hiện tại sẽ có survivorship bias (chỉ gồm công ty còn sống sót). Chấp nhận, nhưng ghi rõ trong model card.
+
+### Dữ liệu VN30
+
+**Nguồn:** thử ngày 2026-12-23, so Yahoo với API biểu đồ của DNSE trên 6 mã (FPT, SHB, SSI, MCH, TCX, VPL).
+
+| | DNSE | Yahoo (`.VN`) |
+|---|---|---|
+| Ngày nghỉ lễ | Không có dòng thừa | Mã đủ 10 năm có khoảng 107 dòng thừa, volume = 0 |
+| Phiên bị thiếu so với DNSE | (mốc so sánh) | 5 phiên ở FPT, SSI |
+| Phiên thật nhưng volume = 0 | Chưa kiểm tra | 55 (FPT) đến 281 (SHB) |
+| SSI nhảy giá quá 7,5%/phiên | 0 lần | 8 lần, nhiều khả năng do điều chỉnh giá thiếu |
+| Lịch sử MCH | Từ 2017 | Từ 12/2025 |
+
+- **Nguồn chính: DNSE. Yahoo dùng để đối chiếu.** Cần đọc điều khoản và giới hạn gọi API của DNSE ở Phase 1 trước khi chạy theo lịch.
+- Không dùng `vnstock`: từ thế hệ 5 mã nguồn không còn công khai, bản trước thế hệ 6 đã ngừng hoạt động ngày 10/11/2026, và nó không tự cung cấp dữ liệu.
+
+**Đặc thù thị trường Việt Nam:**
+
+- **Biên độ giá:** HOSE ±7%/phiên, dùng làm luật kiểm tra dữ liệu. Phải tính theo sàn tại thời điểm đó, vì SHB từng ở HNX (±10%) đến 10/2021.
+- **Giá điều chỉnh thay đổi ngược về quá khứ:** mỗi lần chia cổ tức hay phát hành thêm, toàn bộ giá cũ bị tính lại. Vì vậy mỗi lần train phải tải lại toàn bộ lịch sử, không chỉ nối thêm ngày mới. Đây là lý do rất thực tế để version dữ liệu.
+- **Lịch giao dịch:** nghỉ Tết và lễ, nên "5 phiên" đếm theo phiên, không theo ngày.
+- **Backtest:** chỉ mua, không bán khống; hàng về mới được bán; có phí và thuế bán.
+- **Rổ VN30 đổi hai lần mỗi năm** (công bố tháng 1 và tháng 7). Danh sách mã là file config có ngày hiệu lực, không hard-code. Kỳ tới là tháng 1/2027.
+
+**Danh sách từ 03/08/2026** (cần đối chiếu với công bố của HOSE): ACB, BID, CTG, FPT, GAS, HDB, HPG, LPB, MBB, MCH, MSN, MWG, SHB, SSB, SSI, STB, TCB, TCX, VCB, VHM, VIB, VIC, VJC, VNM, VPB, VRE, và bốn mã suy ra từ kỳ trước: DGC, GVR, SAB, VPL. TCX và VPL mới niêm yết năm 2025 nên lịch sử rất ngắn.
+
+## 3. Kiến trúc
+
+```
+              CronWorkflow (Argo Workflows), chiều tối các ngày giao dịch, giờ Việt Nam
+ DNSE/Yahoo ─> ingest ──> validate ──> features ──┬──> batch predict ──> Postgres
+                 │        (Pandera)       │       │
+                 v                        v       └──> train + tune (hằng tuần / khi drift)
+          SeaweedFS (S3): raw + feature ──> DVC version ──────┤
+                                                              v
+                                              MLflow: experiment, registry
+                                                              │ qua quality gate
+                                                              v
+                                              PR vào repo gitops (đổi model version)
+                                                              │ merge
+                                                              v
+ user ──> Cilium Gateway ─> FastAPI ──> KServe <── Argo CD sync, canary
+                               │
+                               └──> Postgres (feature mới nhất, log dự đoán)
+
+ Vault ──> Vault Secrets Operator ──> K8s Secret cho mọi thành phần
+ Prometheus + Grafana + Evidently: hệ thống, drift, chất lượng model khi có nhãn thật
+```
+
+### Bốn nguyên tắc
+
+1. **Git quyết định model nào đang chạy.** Pipeline không tự deploy, nó mở PR. Rollback là `git revert`. Alias `champion` trong MLflow chỉ phản ánh lại trạng thái trong Git.
+2. **Một package tính feature dùng chung** cho train, batch và API, để tránh lệch giữa train và serve.
+3. **Mọi model truy ngược được** về git commit, digest của image và version dữ liệu trong DVC.
+4. **Pipeline chạy lại được** (idempotent): chạy hai lần cho cùng một ngày thì kết quả như nhau.
+
+### Hai repo
+
+- `stock-prediction`: code Python, Dockerfile, CI, test.
+- `stock-prediction-gitops`: Argo CD app-of-apps, Helm values, Kustomize overlay cho `staging` và `prod`.
+
+## 4. Chọn công cụ
+
+Phiên bản được kiểm tra ngày 2026-12-23; khi cài sẽ pin version cụ thể.
+
+### Dùng
+
+| Khâu | Chọn | Lý do |
+|---|---|---|
+| Cluster | kind | Đã cài sẵn |
+| GitOps | Argo CD | Chuẩn phổ biến, app-of-apps |
+| CI | GitHub Actions + GHCR | Không phải tự vận hành |
+| Object storage | SeaweedFS | Repo MinIO đã archived |
+| Database | PostgreSQL qua CloudNativePG | Một operator lo cả MLflow, log dự đoán và pgvector |
+| Kiểm tra dữ liệu | Pandera | Gọn hơn Great Expectations, viết như code test |
+| Version dữ liệu | DVC, remote là SeaweedFS | Nhiều doanh nghiệp yêu cầu; giá điều chỉnh đổi ngược về quá khứ nên thực sự cần. Cách dùng ở mục dưới |
+| Điều phối | Argo Workflows | Native K8s, cùng hệ với Argo CD |
+| Experiment, registry | MLflow 3 | Đang học trong khóa KodeKloud |
+| Tune | Optuna | Đủ cho LightGBM trên một máy |
+| Serving | KServe, Standard mode | Không cần Knative; từ 0.20 có canary qua `spec.canary` |
+| CNI, kube-proxy, Gateway | Cilium | Một công cụ thay cho ba; có Hubble và NetworkPolicy L7. Đã chạy thử với KServe trên máy này |
+| Chứng chỉ | cert-manager | KServe cần cho webhook |
+| Giám sát | kube-prometheus-stack, Evidently | Hệ thống và drift |
+| Secret | HashiCorp Vault + Vault Secrets Operator (VSO) | Phổ biến ở doanh nghiệp; policy, audit, về sau có credential động. Policy và role khai báo bằng Terraform |
+| Bảo mật | Kyverno, Trivy, cosign | Chặn image chưa ký hoặc sai policy |
+| Python | uv, ruff, pytest | Máy chưa có Python, uv cài luôn được |
+
+### DVC và MLflow chia việc thế nào
+
+| | DVC | MLflow |
+|---|---|---|
+| Trả lời câu hỏi | Model này train trên **đúng dữ liệu nào**? | Lần train này dùng tham số gì, **kết quả ra sao**, model nào đang được chọn? |
+| Lưu gì | File `.dvc` nhỏ (chứa hash) nằm trong Git, dữ liệu thật nằm ở S3 | Param, metric, artifact, model registry |
+
+- **Dữ liệu hằng ngày không qua DVC**, chỉ ghi vào S3 theo ngày. Nếu không, mỗi ngày sẽ có một commit vô ích.
+- **Mỗi lần train** thì đóng băng một bộ dữ liệu, `dvc add` + `dvc push`, gắn Git tag `data-YYYYMMDD`, rồi ghi tag và hash vào MLflow run.
+- Repo public chỉ lộ hash, không lộ dữ liệu giá.
+- Ở local, các bước được khai báo trong `dvc.yaml` để chạy `dvc repro`. Trong cluster, Argo Workflows gọi cùng những bước đó.
+
+### Để sau, khi có lý do
+
+| Công cụ | Khi nào thêm |
+|---|---|
+| Feast | Phase 7, sau khi đã tự làm phần feature và hiểu nó giải quyết gì |
+| pgvector, Ollama | Phase 8 (RAG) |
+| Kafka, Flink | Chỉ khi chuyển sang dữ liệu trong phiên. Dữ liệu ngày không cần |
+| Terraform cho hạ tầng | Khi đưa lên cloud (trước đó chỉ dùng để cấu hình Vault) |
+
+### Không dùng
+
+- **Spark, Ray, Kubeflow Trainer, Katib:** 30 mã × 10 năm chỉ khoảng 70.000 dòng, một pod xử lý thoải mái.
+- **Airflow, Prefect, Dagster, Kubeflow Pipelines:** trùng vai trò với Argo Workflows.
+- **Seldon, BentoML, Ray Serve:** trùng vai trò với KServe.
+- **Langfuse:** kéo theo nhiều thành phần nặng; MLflow có sẵn tracing cho LLM.
+
+## 5. Tài nguyên máy
+
+i5-12400F (6 nhân/12 luồng), 32GB RAM, RTX 4070 SUPER, ổ C trống khoảng 38GB, ổ D trống 275GB.
+
+- WSL2 mặc định chỉ lấy khoảng một nửa RAM. Đặt `.wslconfig`: `memory=18GB`, `processors=10`, `swap=4GB`. Không lấy nhiều hơn, vì Windows và các ứng dụng đang mở cần khoảng 14GB.
+- Dữ liệu Docker đã nằm sẵn ở ổ D và đã dọn sạch ngày 2026-12-23. Distro Ubuntu của WSL vẫn nằm ở ổ C, nên không để dữ liệu lớn trong đó.
+- Đo thực tế: kind + Cilium + cert-manager + KServe dùng khoảng 2GB. Ước tính toàn bộ stack 9-12GB, thêm khoảng 2GB lúc train; sẽ đo lại sau mỗi phase.
+- LightGBM chạy tốt trên CPU. GPU để dành cho LLM ở Phase 8, chạy bằng Ollama trên Windows để khỏi phải đưa GPU vào kind.
+
+## 6. Các phase
+
+Mỗi phase chỉ xong khi đạt hết điều kiện ở mục "Xong khi".
+
+### Cách học công cụ mới
+
+Áp dụng cho mọi công cụ trong bảng dưới, theo bốn bước:
+
+1. **Khái niệm:** nó giải quyết vấn đề gì, không có nó thì sao.
+2. **Thử riêng:** ví dụ nhỏ, tách khỏi project.
+3. **Áp dụng** vào project.
+4. **Cố tình làm hỏng rồi sửa,** sau đó ghi lại ở `docs/notes/<công-cụ>.md`.
+
+| Công cụ | Phase | Hiểu nhanh | Bài làm hỏng |
+|---|---|---|---|
+| Pandera | 1 | Schema cho DataFrame: cột, kiểu, khoảng giá trị hợp lệ | Đưa vào phiên có giá nhảy 20% |
+| Optuna | 1 | Tự tìm hyperparameter, học từ các lần thử trước | Tune trên tập test để thấy kết quả đẹp giả |
+| DVC | 1 | Git cho dữ liệu | Quay về dữ liệu cũ, train lại, ra đúng metric cũ |
+| Vault, VSO | 2 | Kho secret tập trung, có policy và audit | Restart Vault, xử lý trạng thái sealed |
+| CloudNativePG | 2, 6 | Operator chạy Postgres: failover, backup, nâng cấp | Xóa pod primary; restore về một thời điểm |
+| KServe | 4 | Khai báo model bằng YAML, nó lo tải model, tạo API, canary | Đưa model lỗi vào canary rồi rollback |
+| Evidently | 5 | So phân phối dữ liệu mới với dữ liệu lúc train | Bơm dữ liệu lệch để kích hoạt cảnh báo |
+
+### Phase 0: Nền tảng dev
+
+- Cấu hình WSL2/Docker, cài uv, tạo hai repo GitHub.
+- Khung project: `src/`, `tests/`, `pyproject.toml`, pre-commit, CI chạy lint + test.
+- **Xong khi:** CI xanh trên một PR.
+
+### Phase 1: ML chạy ở local
+
+- Ingest qua interface `PriceSource` (đổi nguồn không phải sửa phần còn lại), có cache và retry.
+- Hai nguồn DNSE và Yahoo, báo cáo chỗ lệch nhau; lịch giao dịch; config rổ VN30 có ngày hiệu lực.
+- Schema Pandera (gồm luật biên độ giá), feature (return trễ, volatility, RSI, volume, thứ/tháng, VN-Index), test chống leakage.
+- Baseline, LightGBM + Optuna, walk-forward, tracking bằng MLflow local.
+- DVC: `dvc.yaml` cho pipeline, remote tạm là một thư mục trên ổ D.
+- **Xong khi:** `dvc repro` chạy hết từ ingest đến evaluate; checkout lại version dữ liệu cũ thì ra đúng metric cũ; có bảng so sánh LightGBM với ba baseline, kể cả khi LightGBM thua.
+- **Học:** time-series CV, leakage, experiment tracking.
+
+### Phase 2: Platform bằng GitOps
+
+- Script bootstrap: kind (tắt CNI mặc định và kube-proxy) → Gateway API CRD → Cilium → Argo CD. Cilium phải có trước vì không có CNI thì pod Argo CD không chạy được; sau đó Argo CD nhận quản lý luôn Cilium.
+- Phần còn lại đi qua Git, theo sync wave: cert-manager, Vault + VSO, CloudNativePG, SeaweedFS, MLflow, kube-prometheus-stack, metrics-server.
+- Cilium Gateway chạy chế độ `hostNetwork`, map port ra Windows qua `extraPortMappings` của kind. Dùng chung một Gateway, vì ở chế độ này mỗi Gateway chiếm một port.
+- Vault chạy 1 replica, lưu bằng Raft. Script lo việc init, unseal và nạp secret ban đầu; unseal key và root token để ngoài Git.
+- Chuyển DVC remote sang SeaweedFS.
+- **Xong khi:** xóa cluster rồi dựng lại bằng một script + Argo CD; MLflow lưu được artifact vào SeaweedFS; không có secret nào trong Git.
+- **Lưu ý:** Vault bị khóa (sealed) mỗi lần pod restart, tức là mỗi lần bật lại máy phải chạy script unseal. Production thường dùng auto-unseal qua KMS của cloud.
+
+### Phase 3: Pipeline trong cluster
+
+- Đóng gói các bước thành image, CI build, scan và push theo digest.
+- WorkflowTemplate + CronWorkflow: luồng hằng ngày (ingest, predict) và hằng tuần (train). Đặt timezone `Asia/Ho_Chi_Minh`, tự bỏ qua ngày nghỉ.
+- Bước train đóng băng dữ liệu bằng DVC và đẩy Git tag.
+- Quality gate: tốt hơn baseline, không tệ hơn champion, đúng schema, đạt ngưỡng latency.
+- **Xong khi:** pipeline tự chạy theo lịch, backfill được một ngày bất kỳ, model kém bị gate chặn.
+
+### Phase 4: Serving và đưa model lên production
+
+- KServe InferenceService; FastAPI đứng trước, nhận mã cổ phiếu, lấy feature, gọi model, ghi log dự đoán.
+- Pipeline mở PR đổi model version: staging → smoke test → prod canary 10% → 100%.
+- **Xong khi:** đưa model mới lên và rollback chỉ bằng Git; canary chia traffic đúng tỉ lệ.
+- **Cần kiểm tra trước:** tài liệu KServe ghi MLflow runtime hỗ trợ MLflow 2, trong khi ta dùng MLflow 3; tài liệu cũng chưa nhất quán về version LightGBM. Hướng chính là lưu model ở định dạng LightGBM gốc và test với runtime LightGBM. Nếu không khớp thì viết `ServingRuntime` riêng.
+- **Đã thử trên máy này** (KServe 0.21.0, Cilium 1.20.6, Gateway API 1.6.3, K8s 1.35.0, model giả): canary 10% nhận 21/300 request, rollback và promote đều đúng, promote không restart pod canary. Ba điều rút ra:
+  - Canary bắt buộc dùng `predictor.model`. Khai báo `containers` trực tiếp thì webhook từ chối, nên phải viết `ServingRuntime` thay vì custom container.
+  - Phần canary phải ghi rõ `model.name: kserve-container`.
+  - KServe tự tạo HPA nên cần metrics-server.
+
+### Phase 5: Giám sát và train lại
+
+- Hệ thống: latency, tỉ lệ lỗi, SLO, cảnh báo.
+- Dữ liệu: độ mới, thiếu mã, drift bằng Evidently.
+- Model: nhãn thật có sau 5 phiên, job hằng ngày ghép dự đoán với thực tế và tính metric.
+- Drift thì cảnh báo và train lại, model mới vẫn phải qua gate và PR.
+- **Xong khi:** bơm dữ liệu lệch vào thì có cảnh báo, pipeline train chạy và tạo PR.
+
+### Phase 6: Hardening
+
+- Kyverno, ký image bằng cosign, CiliumNetworkPolicy (quan sát bằng Hubble), RBAC tối thiểu, securityContext.
+- Vault cấp tài khoản Postgres động, có thời hạn, thay cho mật khẩu cố định.
+- HPA/PDB, load test bằng k6, backup và restore Postgres.
+- Runbook, model card, sơ đồ kiến trúc trong README.
+- **Xong khi:** image chưa ký bị từ chối; restore được Postgres từ backup; xóa pod bất kỳ mà API vẫn chạy.
+
+**Đến đây đã là một project hoàn chỉnh để đưa vào portfolio. Phase 7 và 8 là mở rộng.**
+
+### Phase 7: Feast
+
+- Chuyển feature sang Feast, offline là Parquet, online là Postgres.
+- **Xong khi:** kết quả giống hệt bản tự làm, và viết được một đoạn nhận xét có đáng dùng không.
+
+### Phase 8: RAG và LLMOps
+
+- Thu thập tin tức/báo cáo tài chính, lưu vector bằng pgvector.
+- API trả lời "vì sao mã X biến động", có trích nguồn. LLM giải thích, không dự đoán giá.
+- Trace và đánh giá bằng MLflow, bộ câu hỏi eval chạy trong CI.
+- **Xong khi:** câu trả lời có nguồn đúng, prompt làm giảm điểm eval thì CI chặn.
+
+## 7. Khớp với khóa Fundamentals of MLOps
+
+- Phase 0-3 dùng kiến thức các module đã học xong: data preparation, model training, MLflow.
+- Học module *Model Deployment and Serving* trước Phase 4.
+- Các module còn lại học song song với Phase 5-6.
+
+## 8. Rủi ro
+
+| Rủi ro | Cách xử lý |
+|---|---|
+| Nguồn giá miễn phí bị chặn hoặc đổi API | Interface `PriceSource`, lưu snapshot raw, có bộ dữ liệu nhỏ cố định cho CI |
+| Điều khoản dữ liệu | Yahoo chỉ dành cho mục đích cá nhân; điều khoản DNSE chưa xác nhận, phải đọc ở Phase 1. Không commit dữ liệu giá lên repo public |
+| Quên unseal Vault sau khi bật máy | Script unseal, cảnh báo khi Vault sealed |
+| Model không thắng baseline | Bình thường. Baseline được làm champion đầu tiên, pipeline vẫn chạy đủ |
+| Hết RAM | Cài theo phase, đặt request/limit, đo sau mỗi phase |
+| Gõ lệnh nhầm cluster | kubeconfig có nhiều context; mọi script chỉ định rõ `--context` |
+
+## 9. Quyết định còn mở
+
+- [x] Thị trường: VN30 (2026-12-23).
+- [x] Dùng DVC, Cilium (CNI + Gateway), HashiCorp Vault (2026-12-23).
+- [x] Repo GitHub để public (2026-12-23).
+
+## 10. Nhật ký
+
+- 2026-12-23: lập kế hoạch.
+- 2026-12-23: chốt VN30, DVC, Cilium, Vault. Thử Cilium + KServe trên cluster tạm (đã xóa) và so sánh chất lượng dữ liệu Yahoo với DNSE.
