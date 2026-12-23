@@ -18,7 +18,9 @@ from stock_prediction.data.sources import (
     latest_complete_day,
 )
 from stock_prediction.data.validate import InvalidPricesError, repair_ohlc, validate_prices
+from stock_prediction.features import build_features
 from stock_prediction.listings import load_listings
+from stock_prediction.target import build_target
 from stock_prediction.universe import Universe
 
 logger = logging.getLogger(__name__)
@@ -70,6 +72,20 @@ def validate(args: argparse.Namespace) -> None:
     write_atomically(validated, args.output)
 
 
+def features(args: argparse.Namespace) -> None:
+    prices = pd.read_parquet(args.prices)
+    outputs = {"features": build_features(prices), "target": build_target(prices)}
+    for name, frame in outputs.items():
+        write_atomically(frame, args.output_dir / f"{name}.parquet")
+        logger.info(
+            "%s: %d rows, %s to %s",
+            name,
+            len(frame),
+            frame["date"].min().date(),
+            frame["date"].max().date(),
+        )
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="stock-prediction")
     commands = parser.add_subparsers(required=True)
@@ -92,6 +108,11 @@ def build_parser() -> argparse.ArgumentParser:
     command.add_argument("--raw-dir", type=Path, default=Path("data/raw"))
     command.add_argument("--output", type=Path, default=Path("data/validated/prices.parquet"))
     command.set_defaults(run=validate)
+
+    command = commands.add_parser("features", help="build features and the prediction target")
+    command.add_argument("--prices", type=Path, default=Path("data/validated/prices.parquet"))
+    command.add_argument("--output-dir", type=Path, default=Path("data/features"))
+    command.set_defaults(run=features)
     return parser
 
 
