@@ -31,30 +31,33 @@ def version_tags(files: list[Path]) -> dict[str, str]:
     return tags
 
 
+def log_scores(name: str, params: Mapping[str, float], predictions: pd.DataFrame) -> None:
+    """Log one model's parameters, scores and rank IC per fold to the active run."""
+    mlflow.log_params(
+        {
+            "model": name,
+            **params,
+            "horizon": HORIZON,
+            "first_test": FIRST_TEST.date(),
+            "holdout_start": HOLDOUT_START.date(),
+        }
+    )
+    # A model without a direction or a ranking has no such metric
+    scores = score(predictions, ["model"]).set_index("model").loc[name].dropna().to_dict()
+    mlflow.log_metrics({str(metric): float(value) for metric, value in scores.items()})
+    folds = score(predictions, ["fold"])
+    for step, rank_ic in enumerate(folds["rank_ic"]):
+        if pd.notna(rank_ic):
+            mlflow.log_metric("fold_rank_ic", rank_ic, step=step)
+    mlflow.log_text(folds.to_csv(index=False), "folds.csv")
+
+
 def log_evaluation(
     predictions: pd.DataFrame, models: Mapping[str, Callable[[], Model]], files: list[Path]
 ) -> None:
-    """One MLflow run per model: its parameters, scores, rank IC per fold and versions."""
+    """One MLflow run per model: its parameters, scores and versions."""
     mlflow.set_experiment(EXPERIMENT)
     tags = version_tags(files)
-    overall = score(predictions, ["model"]).set_index("model")
-    per_fold = score(predictions, ["model", "fold"])
     for name, make_model in models.items():
-        folds = per_fold[per_fold["model"] == name].drop(columns="model")
         with mlflow.start_run(run_name=name, tags=tags):
-            mlflow.log_params(
-                {
-                    "model": name,
-                    **make_model().params,
-                    "horizon": HORIZON,
-                    "first_test": FIRST_TEST.date(),
-                    "holdout_start": HOLDOUT_START.date(),
-                }
-            )
-            # A model without a direction or a ranking has no such metric
-            scores = overall.loc[name].dropna().to_dict()
-            mlflow.log_metrics({str(metric): float(value) for metric, value in scores.items()})
-            for step, rank_ic in enumerate(folds["rank_ic"]):
-                if pd.notna(rank_ic):
-                    mlflow.log_metric("fold_rank_ic", rank_ic, step=step)
-            mlflow.log_text(folds.to_csv(index=False), "folds.csv")
+            log_scores(name, make_model().params, predictions[predictions["model"] == name])

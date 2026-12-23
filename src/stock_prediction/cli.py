@@ -88,14 +88,19 @@ def features(args: argparse.Namespace) -> None:
         )
 
 
+def _training_data(features_dir: Path) -> tuple[pd.DataFrame, list[Path]]:
+    files = [features_dir / "features.parquet", features_dir / "target.parquet"]
+    data = pd.read_parquet(files[0]).merge(
+        pd.read_parquet(files[1]), on=["symbol", "date"], validate="one_to_one"
+    )
+    return data, files
+
+
 def evaluate(args: argparse.Namespace) -> None:
     # MLflow takes seconds to import, which the other commands should not pay for
     from stock_prediction.tracking import log_evaluation
 
-    files = [args.features_dir / "features.parquet", args.features_dir / "target.parquet"]
-    data = pd.read_parquet(files[0]).merge(
-        pd.read_parquet(files[1]), on=["symbol", "date"], validate="one_to_one"
-    )
+    data, files = _training_data(args.features_dir)
     predictions = walk_forward(data, BASELINES)
     write_atomically(predictions, args.output_dir / "predictions.parquet")
     logger.info(
@@ -114,6 +119,43 @@ def evaluate(args: argparse.Namespace) -> None:
     for title, table in {"score by model": by_model, "rank_ic per fold": per_fold}.items():
         logger.info("%s:\n%s", title, table.to_string(float_format="{:.4f}".format))
     log_evaluation(predictions, BASELINES, files)
+
+
+def train(args: argparse.Namespace) -> None:
+    from stock_prediction.registry import MODEL_NAME, UncommittedCodeError, train_and_register
+
+    data, files = _training_data(args.features_dir)
+    try:
+        version = train_and_register(data, files, args.alpha)
+    except UncommittedCodeError as error:
+        logger.error("%s", error)
+        raise SystemExit(1) from None
+    logger.info("registered %s version %d", MODEL_NAME, version)
+
+
+def promote(args: argparse.Namespace) -> None:
+    from stock_prediction.registry import promote as set_champion
+
+    previous = set_champion(args.version)
+    logger.info("champion: version %s -> %d", previous or "none", args.version)
+
+
+def predict(args: argparse.Namespace) -> None:
+    from stock_prediction.registry import predict_with_champion
+
+    features = pd.read_parquet(args.features_dir / "features.parquet")
+    session = features["date"].max()
+    members = Universe.load(args.universe).members(session.date())
+    latest = features[(features["date"] == session) & features["symbol"].isin(members)]
+    predictions = predict_with_champion(latest).sort_values("prediction", ascending=False)
+    write_atomically(predictions, args.output_dir / f"{session.date()}.parquet")
+    logger.info(
+        "predicted 5-session returns after %s:\n%s",
+        session.date(),
+        predictions.drop(columns="date").to_string(
+            index=False, formatters={"prediction": "{:+.2%}".format}
+        ),
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -148,6 +190,21 @@ def build_parser() -> argparse.ArgumentParser:
     command.add_argument("--features-dir", type=Path, default=Path("data/features"))
     command.add_argument("--output-dir", type=Path, default=Path("data/evaluation"))
     command.set_defaults(run=evaluate)
+
+    command = commands.add_parser("train", help="train the model and register a new version")
+    command.add_argument("--features-dir", type=Path, default=Path("data/features"))
+    command.add_argument("--alpha", type=float, default=1.0, help="strength of regularisation")
+    command.set_defaults(run=train)
+
+    command = commands.add_parser("promote", help="choose the model version that predicts")
+    command.add_argument("--version", type=int, required=True)
+    command.set_defaults(run=promote)
+
+    command = commands.add_parser("predict", help="predict the next 5 sessions with the champion")
+    command.add_argument("--features-dir", type=Path, default=Path("data/features"))
+    command.add_argument("--universe", type=Path, default=Path("config/universe.yaml"))
+    command.add_argument("--output-dir", type=Path, default=Path("data/predictions"))
+    command.set_defaults(run=predict)
     return parser
 
 
