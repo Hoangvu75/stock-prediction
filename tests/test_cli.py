@@ -1,0 +1,85 @@
+from datetime import date
+from pathlib import Path
+
+import httpx
+import pandas as pd
+import pytest
+
+from stock_prediction import cli
+
+UNIVERSE = """\
+index: TEST
+size: 2
+base:
+  effective_from: 2026-01-01
+  symbols: [AAA, BBB]
+changes:
+  - effective_from: 2026-03-02
+    add: [CCC]
+    remove: [BBB]
+"""
+
+
+def prices(symbol: str, closes: list[float]) -> pd.DataFrame:
+    days = pd.date_range("2026-01-05", periods=len(closes))
+    ohlc = {column: closes for column in ("open", "high", "low", "close")}
+    return pd.DataFrame({"symbol": symbol, "date": days, **ohlc, "volume": 100})
+
+
+requested_ends: list[date] = []
+
+
+class FakeSource:
+    name = "fake"
+
+    def __init__(self, client: httpx.Client) -> None: ...
+
+    def fetch(self, symbol: str, start: date, end: date) -> pd.DataFrame:
+        requested_ends.append(end)
+        return prices(symbol, [10.0, 11.0]).drop(columns="symbol")
+
+
+def run_ingest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *extra: str) -> None:
+    universe = tmp_path / "universe.yaml"
+    universe.write_text(UNIVERSE, encoding="utf-8")
+    requested_ends.clear()
+    monkeypatch.setitem(cli.SOURCES, "dnse", FakeSource)
+    argv = ["prog", "ingest", "--universe", str(universe), "--raw-dir", str(tmp_path), *extra]
+    monkeypatch.setattr("sys.argv", argv)
+    cli.main()
+
+
+def test_ingest_writes_every_symbol_ever_in_the_universe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_ingest(tmp_path, monkeypatch, "--end", "2026-01-31")
+
+    written = pd.read_parquet(tmp_path / "prices_dnse.parquet")
+    assert sorted(written["symbol"].unique()) == ["AAA", "BBB", "CCC"]
+
+
+def test_ingest_defaults_end_to_latest_complete_day(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cli, "latest_complete_day", lambda now: date(2026, 2, 3))
+
+    run_ingest(tmp_path, monkeypatch)
+
+    assert set(requested_ends) == {date(2026, 2, 3)}
+
+
+def test_compare_prints_a_row_per_symbol(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for source in ("dnse", "yahoo"):
+        prices("AAA", [100.0, 101.0, 102.0]).to_parquet(tmp_path / f"prices_{source}.parquet")
+    monkeypatch.setattr("sys.argv", ["prog", "compare", "--raw-dir", str(tmp_path)])
+
+    cli.main()
+
+    assert "AAA" in capsys.readouterr().out
+
+
+def test_unknown_source_exits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(SystemExit):
+        run_ingest(tmp_path, monkeypatch, "--source", "nope")

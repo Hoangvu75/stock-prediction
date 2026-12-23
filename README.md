@@ -6,7 +6,7 @@ It runs on Kubernetes and is deployed entirely through GitOps.
 The model is deliberately simple. The focus is the system around it: data validation, versioning,
 automated training, canary releases, monitoring and retraining.
 
-> **Status:** Phase 0, development foundation. Nothing below is deployed yet.
+> **Status:** Phase 1, building the model locally. Price ingestion works; nothing is deployed yet.
 >
 > This is a learning project, not investment advice.
 
@@ -37,6 +37,20 @@ flowchart LR
 2. **One feature package** is shared by training, batch prediction and the API, which prevents training/serving skew.
 3. **Every model is traceable** to a Git commit, an image digest and a DVC data version.
 4. **Pipelines are idempotent.** Re-running a day gives the same result.
+
+## Run it locally
+
+Requires [uv](https://docs.astral.sh/uv/).
+
+```sh
+uv sync
+uv run pre-commit install
+uv run stock-prediction ingest                  # DNSE, the primary source
+uv run stock-prediction ingest --source yahoo   # for cross-checking only
+uv run stock-prediction compare
+```
+
+Prices are written to `data/raw/`, which is never committed. Yahoo data is for personal use only.
 
 ## Repositories
 

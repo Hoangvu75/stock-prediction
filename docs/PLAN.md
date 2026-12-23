@@ -1,6 +1,6 @@
 # Stock Prediction MLOps: kế hoạch
 
-Cập nhật: 2026-12-23. Trạng thái: **đang làm Phase 0**.
+Cập nhật: 2026-12-23. Trạng thái: **Phase 0 xong, đang làm Phase 1**.
 
 ## 1. Mục tiêu
 
@@ -32,28 +32,36 @@ Trọng tâm là học MLOps. Model đơn giản, hệ thống quanh nó phải 
 
 ### Dữ liệu VN30
 
-**Nguồn:** thử ngày 2026-12-23, so Yahoo với API biểu đồ của DNSE trên 6 mã (FPT, SHB, SSI, MCH, TCX, VPL).
+**Nguồn:** so toàn bộ 33 mã từ 2016 đến 2026-12-23 bằng lệnh `stock-prediction compare`.
 
 | | DNSE | Yahoo (`.VN`) |
 |---|---|---|
-| Ngày nghỉ lễ | Không có dòng thừa | Mã đủ 10 năm có khoảng 107 dòng thừa, volume = 0 |
-| Phiên bị thiếu so với DNSE | (mốc so sánh) | 5 phiên ở FPT, SSI |
-| Phiên thật nhưng volume = 0 | Chưa kiểm tra | 55 (FPT) đến 281 (SHB) |
-| SSI nhảy giá quá 7,5%/phiên | 0 lần | 8 lần, nhiều khả năng do điều chỉnh giá thiếu |
-| Lịch sử MCH | Từ 2017 | Từ 12/2025 |
+| Ngày nghỉ lễ | Không có dòng thừa | Khoảng 100 dòng thừa mỗi mã, volume = 0 |
+| Phiên bị thiếu | Không thiếu phiên nào mà Yahoo có | Tối đa 5 phiên mỗi mã |
+| Giá sai ngày | Không thấy: khớp hai phiên sập 29/07 và 20/10/2025 | Trễ một phiên ở nhiều đoạn, nặng nhất là năm 2025 (31% số dòng lệch) |
+| Vượt biên độ HOSE | Không có ở các mã luôn niêm yết HOSE | Có, do lặp giá hôm trước rồi nhảy dồn hai phiên |
+| Lịch sử trước khi lên HOSE | Có (MCH từ 2017) | Không (MCH từ 12/2025) |
 
-- **Nguồn chính: DNSE. Yahoo dùng để đối chiếu.** Cần đọc điều khoản và giới hạn gọi API của DNSE ở Phase 1 trước khi chạy theo lịch.
+- **Nguồn chính: DNSE. Yahoo chỉ để đối chiếu**, không dùng để train.
+- **Đang dùng API biểu đồ của website DNSE:** không cần key, nhưng không có tài liệu chính thức nên có thể đổi bất cứ lúc nào. Điều khoản của DNSE không nhắc đến việc dùng dữ liệu này. Ta chỉ gọi khoảng 33 request mỗi lần chạy, cho mục đích cá nhân, và không phân phối lại dữ liệu.
+- **Đích đến là DNSE OpenAPI** (`GET /price/ohlc`), bản chính thức có hạn mức công bố theo từng endpoint. Cần tài khoản chứng khoán DNSE để lấy API key.
 - Không dùng `vnstock`: từ thế hệ 5 mã nguồn không còn công khai, bản trước thế hệ 6 đã ngừng hoạt động ngày 10/11/2026, và nó không tự cung cấp dữ liệu.
+
+**Lỗi có thật trong dữ liệu DNSE, đã xử lý hoặc cần lưu ý:**
+
+- Ngày 27/12/2022 có hai nến cho mỗi mã, một nến là bản dở dang. Giữ nến có volume lớn hơn.
+- Chỉ số VN-Index của DNSE thiếu 33 phiên có thật. Vì vậy **lịch giao dịch suy ra từ các cổ phiếu**, không từ chỉ số.
+- Vài chục dòng cũ có giá mở/đóng cửa nằm ngoài khoảng thấp-cao. Pandera sẽ bắt và ta quyết định cách xử lý.
 
 **Đặc thù thị trường Việt Nam:**
 
-- **Biên độ giá:** HOSE ±7%/phiên, dùng làm luật kiểm tra dữ liệu. Phải tính theo sàn tại thời điểm đó, vì SHB từng ở HNX (±10%) đến 10/2021.
-- **Giá điều chỉnh thay đổi ngược về quá khứ:** mỗi lần chia cổ tức hay phát hành thêm, toàn bộ giá cũ bị tính lại. Vì vậy mỗi lần train phải tải lại toàn bộ lịch sử, không chỉ nối thêm ngày mới. Đây là lý do rất thực tế để version dữ liệu.
+- **Biên độ giá:** HOSE ±7%, HNX ±10%, UPCoM ±15% mỗi phiên, dùng làm luật kiểm tra dữ liệu. Phải tính theo sàn tại thời điểm đó: ACB, BSR, GVR, LPB, MCH, SHB, VIB đều từng ở sàn khác trước khi lên HOSE.
+- **Giá điều chỉnh thay đổi ngược về quá khứ:** mỗi lần chia cổ tức hay phát hành thêm, toàn bộ giá cũ bị tính lại. Vì vậy mỗi lần chạy phải tải lại toàn bộ lịch sử, không chỉ nối thêm ngày mới. Đây là lý do rất thực tế để version dữ liệu.
 - **Lịch giao dịch:** nghỉ Tết và lễ, nên "5 phiên" đếm theo phiên, không theo ngày.
+- **Nến trong ngày chưa chốt:** chỉ lấy nến hôm nay sau 16:00 giờ Việt Nam.
 - **Backtest:** chỉ mua, không bán khống; hàng về mới được bán; có phí và thuế bán.
-- **Rổ VN30 đổi hai lần mỗi năm** (công bố tháng 1 và tháng 7). Danh sách mã là file config có ngày hiệu lực, không hard-code. Kỳ tới là tháng 1/2027.
 
-**Danh sách từ 03/08/2026** (cần đối chiếu với công bố của HOSE): ACB, BID, CTG, FPT, GAS, HDB, HPG, LPB, MBB, MCH, MSN, MWG, SHB, SSB, SSI, STB, TCB, TCX, VCB, VHM, VIB, VIC, VJC, VNM, VPB, VRE, và bốn mã suy ra từ kỳ trước: DGC, GVR, SAB, VPL. TCX và VPL mới niêm yết năm 2025 nên lịch sử rất ngắn.
+**Rổ VN30** nằm ở [config/universe.yaml](../config/universe.yaml), tra được thành viên của bất kỳ ngày nào từ 02/02/2026. HOSE rà soát vào tháng 1 và tháng 7, nhưng cũng có thể đổi giữa kỳ, như khi BSR thay DGC ngày 13/05/2026. Mã đã bị loại vẫn được tải để giảm survivorship bias. Kỳ tới là tháng 1/2027. TCX và VPL mới niêm yết năm 2025 nên lịch sử rất ngắn.
 
 ## 3. Kiến trúc
 
@@ -184,8 +192,9 @@ Mỗi phase chỉ xong khi đạt hết điều kiện ở mục "Xong khi".
 
 ### Phase 1: ML chạy ở local
 
-- Ingest qua interface `PriceSource` (đổi nguồn không phải sửa phần còn lại), có cache và retry.
-- Hai nguồn DNSE và Yahoo, báo cáo chỗ lệch nhau; lịch giao dịch; config rổ VN30 có ngày hiệu lực.
+- Ingest qua interface `PriceSource` (đổi nguồn không phải sửa phần còn lại), có retry. ✅
+- Hai nguồn DNSE và Yahoo, báo cáo chỗ lệch nhau; config rổ VN30 có ngày hiệu lực. ✅
+- Lịch giao dịch suy ra từ dữ liệu cổ phiếu.
 - Schema Pandera (gồm luật biên độ giá), feature (return trễ, volatility, RSI, volume, thứ/tháng, VN-Index), test chống leakage.
 - Baseline, LightGBM + Optuna, walk-forward, tracking bằng MLflow local.
 - DVC: `dvc.yaml` cho pipeline, remote tạm là một thư mục trên ổ D.
@@ -262,7 +271,7 @@ Mỗi phase chỉ xong khi đạt hết điều kiện ở mục "Xong khi".
 | Rủi ro | Cách xử lý |
 |---|---|
 | Nguồn giá miễn phí bị chặn hoặc đổi API | Interface `PriceSource`, lưu snapshot raw, có bộ dữ liệu nhỏ cố định cho CI |
-| Điều khoản dữ liệu | Yahoo chỉ dành cho mục đích cá nhân; điều khoản DNSE chưa xác nhận, phải đọc ở Phase 1. Không commit dữ liệu giá lên repo public |
+| Điều khoản dữ liệu | Yahoo chỉ dành cho mục đích cá nhân. Điều khoản DNSE không nhắc đến API biểu đồ; nên chuyển sang OpenAPI chính thức trước khi chạy theo lịch. Không commit dữ liệu giá lên repo public |
 | Quên unseal Vault sau khi bật máy | Script unseal, cảnh báo khi Vault sealed |
 | Model không thắng baseline | Bình thường. Baseline được làm champion đầu tiên, pipeline vẫn chạy đủ |
 | Hết RAM | Cài theo phase, đặt request/limit, đo sau mỗi phase |
@@ -279,3 +288,4 @@ Mỗi phase chỉ xong khi đạt hết điều kiện ở mục "Xong khi".
 - 2026-12-23: lập kế hoạch.
 - 2026-12-23: chốt VN30, DVC, Cilium, Vault. Thử Cilium + KServe trên cluster tạm (đã xóa) và so sánh chất lượng dữ liệu Yahoo với DNSE.
 - 2026-12-23: Phase 0. Cài uv, Python 3.12, đặt giới hạn RAM cho WSL2, tạo hai repo public, khung project, pre-commit và CI (lint, test, quét secret).
+- 2026-12-23: Phase 1, phần 1. Lấy dữ liệu từ DNSE, đối chiếu với Yahoo, rổ VN30 theo ngày hiệu lực. Bắt đầu dùng Cursor viết code, Claude review.
