@@ -18,8 +18,10 @@ from stock_prediction.data.sources import (
     latest_complete_day,
 )
 from stock_prediction.data.validate import InvalidPricesError, repair_ohlc, validate_prices
+from stock_prediction.evaluation import score, walk_forward
 from stock_prediction.features import build_features
 from stock_prediction.listings import load_listings
+from stock_prediction.models import BASELINES
 from stock_prediction.target import build_target
 from stock_prediction.universe import Universe
 
@@ -86,6 +88,31 @@ def features(args: argparse.Namespace) -> None:
         )
 
 
+def evaluate(args: argparse.Namespace) -> None:
+    data = pd.read_parquet(args.features_dir / "features.parquet").merge(
+        pd.read_parquet(args.features_dir / "target.parquet"),
+        on=["symbol", "date"],
+        validate="one_to_one",
+    )
+    predictions = walk_forward(data, BASELINES)
+    write_atomically(predictions, args.output_dir / "predictions.parquet")
+    logger.info(
+        "evaluated %d folds, test sessions %s to %s",
+        predictions["fold"].nunique(),
+        predictions["date"].min().date(),
+        predictions["date"].max().date(),
+    )
+    by_model = score(predictions, ["model"]).set_index("model")
+    per_fold = pd.DataFrame(
+        {
+            str(model): scores.set_index("fold")["rank_ic"]
+            for model, scores in score(predictions, ["model", "fold"]).groupby("model", sort=False)
+        }
+    )
+    for title, table in {"score by model": by_model, "rank_ic per fold": per_fold}.items():
+        logger.info("%s:\n%s", title, table.to_string(float_format="{:.4f}".format))
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="stock-prediction")
     commands = parser.add_subparsers(required=True)
@@ -113,6 +140,11 @@ def build_parser() -> argparse.ArgumentParser:
     command.add_argument("--prices", type=Path, default=Path("data/validated/prices.parquet"))
     command.add_argument("--output-dir", type=Path, default=Path("data/features"))
     command.set_defaults(run=features)
+
+    command = commands.add_parser("evaluate", help="walk-forward evaluation of the baselines")
+    command.add_argument("--features-dir", type=Path, default=Path("data/features"))
+    command.add_argument("--output-dir", type=Path, default=Path("data/evaluation"))
+    command.set_defaults(run=evaluate)
     return parser
 
 
