@@ -1,4 +1,8 @@
-# MLflow, phần 1: ghi lại mọi lần chạy (tracking)
+# MLflow
+
+Hai phần: **tracking** (ghi lại mọi lần chạy) và **model registry** (quản lý phiên bản model).
+
+# Phần 1: Tracking
 
 ## Nó giải quyết vấn đề gì
 
@@ -80,8 +84,86 @@ Xong thì nhấn `Ctrl+C` để tắt server.
 
 </details>
 
-## Lưu ý khi vận hành
+# Phần 2: Model registry
+
+## Nó giải quyết vấn đề gì
+
+Tracking có hàng trăm run. Hệ thống dự đoán cần biết đúng một điều: **dùng model nào?** Registry trả lời câu đó.
+
+| Registry | Tương tự trong DevOps |
+|---|---|
+| Registered model `vn30-return-5d` | Tên image |
+| Version 1, 2, 3: không bao giờ bị ghi đè | Digest của image |
+| Alias `champion`: trỏ vào một version, chuyển được | Tag di động như `stable` |
+
+```
+train ──> version 1
+train ──> version 2 <── alias champion <── predict
+```
+
+`predict` chỉ biết tên `champion`, không biết số version. Vì vậy đổi model hay rollback chỉ là chuyển alias, không phải sửa code.
+
+## Ba lệnh
+
+| Lệnh | Làm gì |
+|---|---|
+| `stock-prediction train --alpha 1` | Chấm điểm bằng walk-forward, train trên mọi dữ liệu trước 2026, đăng ký thành version mới |
+| `stock-prediction promote --version 1` | Chuyển alias `champion` sang version 1 |
+| `stock-prediction predict` | Dự đoán 5 phiên tới cho rổ VN30 bằng champion, ghi vào `data/predictions/` |
+
+Code: [registry.py](../../src/stock_prediction/registry.py). Có ba điểm đáng chú ý:
+
+- **`train` từ chối chạy khi code chưa commit.** Đây là bài học ở phần 1 biến thành luật.
+- **Tham số nằm ở dòng lệnh (`--alpha`)**, không phải sửa trong code. Nhờ vậy thử nhiều giá trị mà code vẫn sạch, và giá trị được ghi vào MLflow.
+- **Model đi kèm signature:** danh sách cột và kiểu dữ liệu nó cần. Dữ liệu thiếu cột hoặc sai kiểu sẽ bị từ chối thay vì cho ra dự đoán bậy.
+
+## Tự thực hành
+
+Tạo hai version, dùng version 1:
+
+```sh
+uv run stock-prediction train
+uv run stock-prediction train --alpha 100000
+uv run stock-prediction promote --version 1
+uv run stock-prediction predict
+```
+
+Chuyển sang version 2 rồi rollback:
+
+```sh
+uv run stock-prediction promote --version 2
+uv run stock-prediction predict
+uv run stock-prediction promote --version 1
+```
+
+Khi server đang chạy, mở <http://localhost:5000/#/models/vn30-return-5d> để thấy nhãn `@champion` đang nằm ở version nào.
+
+Thử train bằng code chưa commit:
+
+```sh
+echo "# thử" >> src/stock_prediction/models.py
+uv run stock-prediction train; echo "exit code: $?"
+git restore src/stock_prediction/models.py
+```
+
+1. Dự đoán của hai version khác nhau thế nào? Nhìn cột nào để biết version nào đã dự đoán?
+2. Rollback có phải train lại không? Vì sao?
+3. Trong thư mục `data/predictions` có mấy file sau hai lần `predict`? Vì sao như vậy là tốt cho một pipeline chạy hằng ngày?
+
+<details>
+<summary>Đáp án</summary>
+
+1. Version 2 (`alpha` lớn) thận trọng hơn: các con số gần nhau hơn. Cột `model_version` cho biết version đã dự đoán, nên về sau luôn truy được dự đoán nào do model nào tạo ra.
+2. Không. Version 1 vẫn nằm nguyên trong registry, ta chỉ chuyển alias.
+3. Một file cho mỗi phiên, lần chạy sau ghi đè lần trước. Pipeline lỗi giữa chừng thì cứ chạy lại, không sinh ra dữ liệu trùng (idempotent).
+
+</details>
+
+**Ở production thì khác một chút.** Ở đây bạn tự gõ `promote`. Từ Phase 4, version đang chạy được ghi trong repo GitOps và đổi bằng pull request; alias chỉ phản ánh lại điều đó.
+
+# Lưu ý khi vận hành
 
 - **RAM:** MLflow 3.19 mặc định chạy thêm nhiều tiến trình nền cho các tính năng LLM, tổng khoảng 2,6GB. Đặt `MLFLOW_SERVER_ENABLE_JOB_EXECUTION=false` thì còn khoảng 0,5GB. Nhớ dùng khi deploy ở Phase 2.
 - **Telemetry:** MLflow mặc định gửi thống kê sử dụng về nhà phát triển. Đặt `MLFLOW_DISABLE_TELEMETRY=true` để tắt.
+- **File model** nằm trong `mlruns/` của thư mục hiện tại, kể cả khi `MLFLOW_TRACKING_URI` trỏ tới một file SQLite ở chỗ khác. Đi qua server thì không bị như vậy, vì server giữ cả hai kho.
 - **Phiên bản:** khi cài, `uv` từng âm thầm chọn MLflow 1.26.1 của năm 2022. MLflow mới cần `pyarrow < 27` trong khi project ghi `pyarrow >= 27`, nên `uv` lùi về bản cũ không ghi giới hạn này. Luôn xem lại phiên bản được chọn sau khi `uv add`.

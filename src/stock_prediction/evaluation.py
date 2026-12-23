@@ -25,6 +25,13 @@ class Fold:
     test: pd.DatetimeIndex
 
 
+def usable_sessions(sessions: pd.DatetimeIndex) -> pd.DatetimeIndex:
+    """Sorted sessions whose target ends before the holdout."""
+    before = sessions.sort_values()
+    before = before[before < HOLDOUT_START]
+    return before[: max(len(before) - HORIZON, 0)]
+
+
 def walk_forward_folds(sessions: pd.DatetimeIndex) -> list[Fold]:
     """One fold per calendar half-year from FIRST_TEST up to HOLDOUT_START.
 
@@ -32,9 +39,7 @@ def walk_forward_folds(sessions: pd.DatetimeIndex) -> list[Fold]:
     sessions before each test window are left out of training because their targets end inside
     it; the last HORIZON sessions before HOLDOUT_START are left out entirely.
     """
-    before = sessions.sort_values()
-    before = before[before < HOLDOUT_START]
-    usable = before[: max(len(before) - HORIZON, 0)]
+    usable = usable_sessions(sessions)
     folds = []
     for start in pd.date_range(FIRST_TEST, HOLDOUT_START, freq="6MS", inclusive="left"):
         end = start + pd.DateOffset(months=6)

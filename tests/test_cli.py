@@ -167,19 +167,23 @@ def test_features_writes_features_and_target(
     assert "target: 285 rows" in caplog.text
 
 
-def test_evaluate_writes_predictions_of_every_baseline_before_the_holdout(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    caplog.set_level(logging.INFO)
+def write_features_and_target(folder: Path) -> None:
     rng = np.random.default_rng(0)
     days = pd.bdate_range("2024-07-01", "2026-03-31")
     index = pd.MultiIndex.from_product([["AAA", "BBB", "CCC"], days], names=["symbol", "date"])
     values = rng.normal(0, 1, (len(index), len(FEATURES)))
     features = pd.DataFrame(values, index=index, columns=list(FEATURES)).reset_index()
     target = features[["symbol", "date"]].assign(target=rng.normal(0, 0.03, len(features)))
-    features.to_parquet(tmp_path / "features.parquet")
+    features.to_parquet(folder / "features.parquet")
     # as from build_target: the last sessions have no target yet
-    target[target["date"] < days[-5]].to_parquet(tmp_path / "target.parquet")
+    target[target["date"] < days[-5]].to_parquet(folder / "target.parquet")
+
+
+def test_evaluate_writes_predictions_of_every_baseline_before_the_holdout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO)
+    write_features_and_target(tmp_path)
     monkeypatch.chdir(tmp_path)  # MLflow's default store is in the working directory
     argv = ["prog", "evaluate", "--features-dir", str(tmp_path)]
     monkeypatch.setattr("sys.argv", [*argv, "--output-dir", str(tmp_path / "evaluation")])
@@ -194,3 +198,36 @@ def test_evaluate_writes_predictions_of_every_baseline_before_the_holdout(
     assert "score by model" in caplog.text
     assert "rank_ic per fold" in caplog.text
     assert (tmp_path / "mlflow.db").exists()
+
+
+def test_train_promote_and_predict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO)
+    write_features_and_target(tmp_path)
+    (tmp_path / "universe.yaml").write_text(UNIVERSE, encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    git_dirty = "true"
+    monkeypatch.setattr(
+        "stock_prediction.registry.version_tags", lambda files: {"git_dirty": git_dirty}
+    )
+
+    def run(*argv: str) -> None:
+        monkeypatch.setattr("sys.argv", ["prog", *argv])
+        cli.main()
+
+    with pytest.raises(SystemExit, match="1"):
+        run("train", "--features-dir", ".")
+    assert "uncommitted changes" in caplog.text
+    git_dirty = "false"
+    run("train", "--features-dir", ".", "--alpha", "10")
+    run("promote", "--version", "1")
+    run("predict", "--features-dir", ".", "--universe", "universe.yaml", "--output-dir", "out")
+
+    assert "registered vn30-return-5d version 1" in caplog.text
+    assert "champion: version none -> 1" in caplog.text
+    # named after the last session, with only the members of the index on that day
+    predictions = pd.read_parquet("out/2026-03-31.parquet")
+    assert set(predictions["symbol"]) == {"AAA", "CCC"}
+    assert predictions["prediction"].is_monotonic_decreasing
+    assert (predictions["model_version"] == 1).all()
