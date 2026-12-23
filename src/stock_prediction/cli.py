@@ -89,10 +89,12 @@ def features(args: argparse.Namespace) -> None:
 
 
 def evaluate(args: argparse.Namespace) -> None:
-    data = pd.read_parquet(args.features_dir / "features.parquet").merge(
-        pd.read_parquet(args.features_dir / "target.parquet"),
-        on=["symbol", "date"],
-        validate="one_to_one",
+    # MLflow takes seconds to import, which the other commands should not pay for
+    from stock_prediction.tracking import log_evaluation
+
+    files = [args.features_dir / "features.parquet", args.features_dir / "target.parquet"]
+    data = pd.read_parquet(files[0]).merge(
+        pd.read_parquet(files[1]), on=["symbol", "date"], validate="one_to_one"
     )
     predictions = walk_forward(data, BASELINES)
     write_atomically(predictions, args.output_dir / "predictions.parquet")
@@ -111,6 +113,7 @@ def evaluate(args: argparse.Namespace) -> None:
     )
     for title, table in {"score by model": by_model, "rank_ic per fold": per_fold}.items():
         logger.info("%s:\n%s", title, table.to_string(float_format="{:.4f}".format))
+    log_evaluation(predictions, BASELINES, files)
 
 
 def build_parser() -> argparse.ArgumentParser:
