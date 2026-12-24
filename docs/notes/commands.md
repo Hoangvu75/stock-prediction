@@ -23,6 +23,7 @@ Hai điều cần nhớ:
 | Dự đoán 5 phiên tới | `uv run stock-prediction predict` |
 | Mở giao diện MLflow | `MLFLOW_SERVER_ENABLE_JOB_EXECUTION=false uv run mlflow server --workers 1` |
 | Lấy lại file dữ liệu lỡ xóa | `uv run dvc checkout` |
+| Lưu dữ liệu lên R2, hoặc lấy về | `uv run dvc push`, `uv run dvc pull` |
 | Bỏ những gì vừa sửa thử | `git restore <file>` |
 
 ## Các bước nối với nhau thế nào
@@ -101,7 +102,9 @@ Ghi chú chi tiết: [mlflow.md](mlflow.md).
 | `uv run dvc repro` | Chạy lại validate, features, evaluate, bỏ qua bước không có gì đổi | Ghi lại dữ liệu, `dvc.lock`, `metrics.json` |
 | `uv run dvc add data/raw/prices_dnse.parquet` | Chụp lại phiên bản hiện tại của dữ liệu gốc | Ghi hash vào file `.dvc`, cất dữ liệu vào cache |
 | `uv run dvc checkout` | Đưa dữ liệu về đúng phiên bản Git đang trỏ tới | **Ghi đè** các file DVC quản trong `data/` |
-| `uv run dvc push`, `uv run dvc pull` | Gửi lên và lấy về từ remote | Chưa dùng được, vì project chưa có remote |
+| `uv run dvc status -c` | Còn dữ liệu nào chưa có trên R2? | Không |
+| `uv run dvc push` | Gửi dữ liệu trong cache lên R2 | Thêm file trên R2 |
+| `uv run dvc pull` | Lấy dữ liệu từ R2 về cache, rồi làm như `checkout` | **Ghi đè** các file DVC quản trong `data/` |
 
 Ghi chú chi tiết: [dvc.md](dvc.md).
 
@@ -119,6 +122,16 @@ Ghi chú chi tiết: [dvc.md](dvc.md).
 | `git branch -D <nhánh>` | Xóa nhánh, kể cả khi chưa merge |
 | `git pull` | Lấy code mới về, sau khi merge pull request |
 
+## 7. Terraform, cho bucket R2
+
+Chạy ở thư mục `/mnt/d/Workspace/stock-prediction-terraform`. `tf.sh` nạp key rồi gọi `terraform` trong thư mục `cloudflare/`.
+
+| Lệnh | Làm gì | Có thay đổi gì không |
+|---|---|---|
+| `./tf.sh cloudflare init` | Tải provider, kết nối với state trên R2 | Không |
+| `./tf.sh cloudflare plan` | Cho xem sẽ thay đổi gì. `No changes` nghĩa là Cloudflare khớp với code | Không |
+| `./tf.sh cloudflare apply` | Thực hiện thay đổi, sau khi bạn gõ `yes` | **Thay đổi thật trên Cloudflare** |
+
 ## Quy trình thường gặp
 
 **Train trên dữ liệu mới**
@@ -129,12 +142,11 @@ uv run dvc add data/raw/prices_dnse.parquet
 uv run dvc repro
 uv run dvc metrics diff
 git commit -am "data: cập nhật giá"
+uv run dvc push
 uv run stock-prediction train
 uv run stock-prediction promote --version N   # N là số version mà train vừa in ra
 uv run stock-prediction predict
 ```
-
-Khi đã có remote thì thêm `uv run dvc push` ngay sau `git commit`.
 
 **Model mới tệ, quay về version cũ**
 
@@ -170,4 +182,4 @@ Nếu pull request đó có dữ liệu mới do người khác tạo thì dùng
 | `the code has uncommitted changes...` | `train` từ chối vì code chưa commit | `git status`, rồi commit hoặc `git restore` |
 | `Experiment with name '...' does not exist. Creating a new experiment.` | Không phải lỗi, chỉ là lần chạy đầu | Bỏ qua |
 | `didn't change, skipping` | Đầu vào không đổi nên DVC bỏ qua bước đó | Bỏ qua |
-| `config file error: no remote specified` | Chưa cấu hình DVC remote | Chờ đến khi project có remote |
+| `Unable to locate credentials` | DVC chưa biết key của R2 trên máy này | Làm phần "Remote trên Cloudflare R2" trong [dvc.md](dvc.md) |

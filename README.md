@@ -18,7 +18,7 @@ automated training, canary releases, monitoring and retraining.
 2. Pandera checks them. Bad data stops the run before anything is written.
 3. One shared package computes the features.
 4. Batch predictions go to PostgreSQL.
-5. Every week, or when drift is detected, training runs on a dataset frozen with DVC.
+5. Every week, or when drift is detected, training runs on a dataset that DVC freezes in Cloudflare R2.
 6. A model that passes the quality gate is registered in MLflow.
 7. The pipeline opens a pull request with the new model version. It never deploys by itself.
 8. After the merge, Argo CD rolls the model out on KServe, first to 10% of requests.
@@ -58,8 +58,9 @@ background workers that this project does not need, which saves about 2 GB of me
 MLFLOW_SERVER_ENABLE_JOB_EXECUTION=false uv run mlflow server --workers 1
 ```
 
-Prices are never committed. Git only holds their hashes (`*.dvc` and `dvc.lock`), and there is no shared DVC remote yet,
-so a fresh clone starts with `ingest` and gets the latest prices. Yahoo data is for personal use only.
+Prices are never committed. Git only holds their hashes (`*.dvc` and `dvc.lock`); the data is in a private
+Cloudflare R2 bucket. With access to it, `uv run dvc pull` restores the exact data of any commit. Without access, start
+with `ingest`, which downloads the latest prices. Yahoo data is for personal use only.
 
 ## Repositories
 

@@ -1,2 +1,6 @@
 [core]
     analytics = false
+    remote = storage
+['remote "storage"']
+    url = s3://stock-prediction-dvc
+    region = auto
