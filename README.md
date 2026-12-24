@@ -67,5 +67,6 @@ so a fresh clone starts with `ingest` and gets the latest prices. Yahoo data is 
 |---|---|
 | `stock-prediction` (this one) | Python code, tests, container images, CI |
 | [`stock-prediction-gitops`](https://github.com/Hoangvu75/stock-prediction-gitops) | Desired state of the cluster, synced by Argo CD |
+| [`stock-prediction-terraform`](https://github.com/Hoangvu75/stock-prediction-terraform) | Cloud resources outside the cluster: the Cloudflare R2 bucket for DVC data |
 
 The full roadmap, tool choices and their reasons are in [docs/PLAN.md](docs/PLAN.md) (Vietnamese).

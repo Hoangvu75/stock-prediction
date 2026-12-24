@@ -76,10 +76,11 @@ Giải thích từng bước nằm trong [README](../README.md#planned-architect
 3. **Mọi model truy ngược được** về git commit, digest của image và version dữ liệu trong DVC.
 4. **Pipeline chạy lại được** (idempotent): chạy hai lần cho cùng một ngày thì kết quả như nhau.
 
-### Hai repo
+### Ba repo
 
 - `stock-prediction`: code Python, Dockerfile, CI, test.
 - `stock-prediction-gitops`: Argo CD app-of-apps, Helm values, Kustomize overlay cho `staging` và `prod`.
+- `stock-prediction-terraform`: tài nguyên cloud nằm ngoài cluster, hiện là bucket Cloudflare R2 cho DVC.
 
 ## 4. Chọn công cụ
 
@@ -95,7 +96,7 @@ Phiên bản được kiểm tra ngày 2026-12-23; khi cài sẽ pin version c�
 | Object storage | SeaweedFS | Repo MinIO đã archived |
 | Database | PostgreSQL qua CloudNativePG | Một operator lo cả MLflow, log dự đoán và pgvector |
 | Kiểm tra dữ liệu | Pandera | Gọn hơn Great Expectations, viết như code test |
-| Version dữ liệu | DVC, remote đang chọn (mục 9) | Nhiều doanh nghiệp yêu cầu; giá điều chỉnh đổi ngược về quá khứ nên thực sự cần. Cách dùng ở mục dưới |
+| Version dữ liệu | DVC, remote là Cloudflare R2 | Nhiều doanh nghiệp yêu cầu; giá điều chỉnh đổi ngược về quá khứ nên thực sự cần. Cách dùng ở mục dưới |
 | Điều phối | Argo Workflows | Native K8s, cùng hệ với Argo CD |
 | Experiment, registry | MLflow 3 | Đang học trong khóa KodeKloud |
 | Tune | Optuna | Đủ cho LightGBM trên một máy |
@@ -188,7 +189,7 @@ Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính,
 - MLflow model registry: `train` đăng ký version, `promote` chuyển alias `champion`, `predict` dùng champion. Code chưa commit thì không được đăng ký. ✅ Ghi chú: phần 2 của [notes/mlflow.md](notes/mlflow.md).
 - LightGBM + Optuna, backtest có tính phí.
 - DVC: `dvc repro` chạy validate → features → evaluate; dữ liệu gốc được chụp lại bằng `dvc add`. ✅ Ghi chú: [notes/dvc.md](notes/dvc.md).
-- DVC remote: một bucket S3 (nơi đặt đang chọn, xem mục 9).
+- DVC remote: bucket Cloudflare R2, tạo bằng Terraform.
 - **Xong khi:** `dvc repro` chạy hết từ validate đến evaluate (`ingest` nằm ngoài vì mỗi ngày tải ra một kết quả khác); checkout lại version dữ liệu cũ thì ra đúng metric cũ; có bảng so sánh LightGBM với ba baseline, kể cả khi LightGBM thua.
 - **Học:** time-series CV, leakage, experiment tracking.
 
@@ -274,7 +275,7 @@ Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính,
 - [x] Thị trường: VN30 (2026-12-23).
 - [x] Dùng DVC, Cilium (CNI + Gateway), HashiCorp Vault (2026-12-23).
 - [x] Repo GitHub để public (2026-12-23).
-- [ ] DVC remote: AWS S3, Cloudflare R2 hay SeaweedFS tự chạy. Nên nằm ngoài cluster kind, vì cluster sẽ bị xóa và dựng lại nhiều lần, còn dữ liệu thì phải giữ.
+- [x] DVC remote: Cloudflare R2, vì miễn phí đến 10GB và dùng chung API với S3 (2026-12-24). Nằm ngoài cluster kind, vì cluster sẽ bị xóa và dựng lại nhiều lần, còn dữ liệu thì phải giữ.
 
 ## 10. Nhật ký
 
@@ -289,3 +290,4 @@ Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính,
 - 2026-12-23: Phase 1, phần 5. Ghi mọi lần đánh giá vào MLflow. MLflow server mặc định tốn khoảng 2,6GB RAM; đặt `MLFLOW_SERVER_ENABLE_JOB_EXECUTION=false` thì còn 0,5GB, nhớ dùng ở Phase 2.
 - 2026-12-24: Phase 1, phần 6. Model registry với ba lệnh `train`, `promote`, `predict`. Tạm dùng Ridge làm model đầu tiên; LightGBM sẽ thay sau.
 - 2026-12-24: Phase 1, phần 7. Pipeline bằng DVC. Quay về dữ liệu cũ thì ra đúng hash và điểm cũ. Đã thử push/pull với SeaweedFS chạy bằng Docker; chưa chọn nơi đặt remote chính thức.
+- 2026-12-24: chọn Cloudflare R2 làm DVC remote, tạo repo `stock-prediction-terraform`. Terraform không tạo API token, để không phải cấp cho nó quyền tạo token và để secret không nằm trong state.
