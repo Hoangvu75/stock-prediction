@@ -58,6 +58,32 @@ ingest → dvc add → dvc repro → git commit → dvc push → train
 
 `train` đứng cuối vì nó từ chối chạy khi còn thay đổi chưa commit.
 
+## Remote trên Cloudflare R2
+
+Dữ liệu dùng chung nằm trong bucket riêng tư `stock-prediction-dvc`, tạo bằng Terraform ở repo [stock-prediction-terraform](https://github.com/Hoangvu75/stock-prediction-terraform). R2 dùng cùng API với S3, nên DVC coi nó như S3. Bucket nằm ngoài cluster: xóa cluster dựng lại thì dữ liệu vẫn còn.
+
+Cấu hình chia làm ba nơi, vì repo này public:
+
+| Ở đâu | Chứa gì | Trong Git? |
+|---|---|---|
+| `.dvc/config` | Tên bucket | Có |
+| `.dvc/config.local` | Địa chỉ R2 (có Account ID) và đường dẫn tới file key | Không |
+| `~/.config/stock-prediction/r2.credentials` | Key | Không, nằm ngoài repo |
+
+Máy mới cần tạo hai phần dưới, một lần duy nhất, từ file `cloudflare.env` (cách lấy ở README của repo Terraform):
+
+```sh
+(
+  umask 077
+  set -a; source ~/.config/stock-prediction/cloudflare.env
+  printf '[default]\naws_access_key_id = %s\naws_secret_access_key = %s\n' \
+    "$AWS_ACCESS_KEY_ID" "$AWS_SECRET_ACCESS_KEY" > ~/.config/stock-prediction/r2.credentials
+  uv run dvc remote modify --local storage endpointurl "https://$CLOUDFLARE_ACCOUNT_ID.r2.cloudflarestorage.com"
+  uv run dvc remote modify --local storage credentialpath ~/.config/stock-prediction/r2.credentials
+)
+uv run dvc pull
+```
+
 ## Tự thực hành
 
 Làm trên nhánh `main`, sau khi `git status` báo sạch.
@@ -107,6 +133,21 @@ uv run dvc repro
 
 Muốn sang lại bản mới thì `git switch data/thu` rồi `uv run dvc checkout`. Chơi xong, đứng ở `main` và xóa nhánh thử: `git branch -D data/thu`.
 
+**4. Mất cả dữ liệu lẫn cache, như khi đổi máy**
+
+Bài này cất cache sang chỗ khác thay vì xóa, để không mất gì nếu có sự cố:
+
+```sh
+uv run dvc status -c                  # phải báo "in sync" rồi mới làm tiếp
+mv .dvc/cache ~/dvc-cache-cu
+rm -r data/features
+uv run dvc checkout                   # lỗi, vì cache trống
+uv run dvc pull                       # lấy về từ R2
+uv run dvc status
+```
+
+Xong thì trả cache cũ về chỗ: `rm -r .dvc/cache && mv ~/dvc-cache-cu .dvc/cache`.
+
 **Câu hỏi**
 
 1. Ở bài 2, vì sao `validate` và `features` được bỏ qua?
@@ -120,7 +161,7 @@ Muốn sang lại bản mới thì `git switch data/thu` rồi `uv run dvc check
 1. Bạn chỉ sửa `models.py`, và trong `dvc.yaml` chỉ `evaluate` khai báo file đó là đầu vào.
 2. Điểm chỉ tính trên các phiên trước 2026, nên thêm vài phiên mới không ảnh hưởng. Nếu điểm đổi thì **quá khứ đã bị sửa**, thường là do giá điều chỉnh sau khi chia cổ tức. Đó chính là lý do cần DVC.
 3. Chỉ có `prices_dnse.parquet.dvc` và `dvc.lock`, mỗi file vài dòng hash. Dữ liệu thật nằm trong `.dvc/cache` trên máy bạn.
-4. Lỗi, vì cache của họ trống. Họ cần `dvc pull` từ một remote. Không có remote thì dữ liệu chỉ có một bản, và ổ cứng hỏng là mất.
+4. Lỗi, vì cache của họ trống. Họ cần `dvc pull` để lấy từ R2, và phải được cấp key. Người không có key vẫn đọc được code và hash, nhưng không lấy được giá.
 
 </details>
 

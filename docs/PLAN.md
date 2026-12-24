@@ -189,7 +189,7 @@ Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính,
 - MLflow model registry: `train` đăng ký version, `promote` chuyển alias `champion`, `predict` dùng champion. Code chưa commit thì không được đăng ký. ✅ Ghi chú: phần 2 của [notes/mlflow.md](notes/mlflow.md).
 - LightGBM + Optuna, backtest có tính phí.
 - DVC: `dvc repro` chạy validate → features → evaluate; dữ liệu gốc được chụp lại bằng `dvc add`. ✅ Ghi chú: [notes/dvc.md](notes/dvc.md).
-- DVC remote: bucket Cloudflare R2, tạo bằng Terraform.
+- DVC remote: bucket Cloudflare R2, tạo bằng Terraform. ✅ Ghi chú: phần remote của [notes/dvc.md](notes/dvc.md).
 - **Xong khi:** `dvc repro` chạy hết từ validate đến evaluate (`ingest` nằm ngoài vì mỗi ngày tải ra một kết quả khác); checkout lại version dữ liệu cũ thì ra đúng metric cũ; có bảng so sánh LightGBM với ba baseline, kể cả khi LightGBM thua.
 - **Học:** time-series CV, leakage, experiment tracking.
 
@@ -199,7 +199,7 @@ Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính,
 - Phần còn lại đi qua Git, theo sync wave: cert-manager, Vault + VSO, CloudNativePG, SeaweedFS, MLflow, kube-prometheus-stack, metrics-server.
 - Cilium Gateway chạy chế độ `hostNetwork`, map port ra Windows qua `extraPortMappings` của kind. Dùng chung một Gateway, vì ở chế độ này mỗi Gateway chiếm một port.
 - Vault chạy 1 replica, lưu bằng Raft. Script lo việc init, unseal và nạp secret ban đầu; unseal key và root token để ngoài Git.
-- Credential của DVC remote lấy từ Vault.
+- Credential của DVC remote lấy từ Vault. Lúc này thay token admin đang dùng ở local bằng token chỉ đọc/ghi một bucket.
 - **Xong khi:** xóa cluster rồi dựng lại bằng một script + Argo CD; MLflow lưu được artifact vào SeaweedFS; không có secret nào trong Git.
 - **Lưu ý:** Vault bị khóa (sealed) mỗi lần pod restart, tức là mỗi lần bật lại máy phải chạy script unseal. Production thường dùng auto-unseal qua KMS của cloud.
 
@@ -291,3 +291,4 @@ Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính,
 - 2026-12-24: Phase 1, phần 6. Model registry với ba lệnh `train`, `promote`, `predict`. Tạm dùng Ridge làm model đầu tiên; LightGBM sẽ thay sau.
 - 2026-12-24: Phase 1, phần 7. Pipeline bằng DVC. Quay về dữ liệu cũ thì ra đúng hash và điểm cũ. Đã thử push/pull với SeaweedFS chạy bằng Docker; chưa chọn nơi đặt remote chính thức.
 - 2026-12-24: chọn Cloudflare R2 làm DVC remote, tạo repo `stock-prediction-terraform`. Terraform không tạo API token, để không phải cấp cho nó quyền tạo token và để secret không nằm trong state.
+- 2026-12-24: DVC remote chạy trên Cloudflare R2. Clone mới, không có cache, `dvc pull` lấy về đủ dữ liệu và đúng hash.
