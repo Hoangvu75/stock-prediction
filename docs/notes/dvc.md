@@ -1,0 +1,132 @@
+# DVC
+
+## Nó giải quyết vấn đề gì
+
+Một model sinh ra từ hai thứ: code và dữ liệu. Git giữ được code, nhưng không hợp để giữ file dữ liệu lớn, và repo này public nên không được để lộ giá. Trong khi đó dữ liệu cũ có thể bị sửa: khi một mã chia cổ tức, giá điều chỉnh của mọi ngày trước đó đổi theo. Không giữ lại bản đã dùng thì không bao giờ dựng lại được model cũ.
+
+DVC tách làm hai: **Git giữ hash, DVC giữ dữ liệu.**
+
+| DVC | Tương tự trong DevOps |
+|---|---|
+| File `.dvc` và `dvc.lock`: chứa hash, nằm trong Git | Manifest ghi image theo digest |
+| Cache `.dvc/cache`: chứa dữ liệu thật, trên máy bạn | Image đã kéo về máy |
+| Remote: chứa dữ liệu thật, dùng chung | Container registry |
+| `dvc push`, `dvc pull` | `docker push`, `docker pull` |
+| `dvc.yaml` và `dvc repro` | `Makefile`: chỉ chạy lại bước có đầu vào thay đổi |
+
+## Dùng trong project này
+
+```
+ingest ──> data/raw/prices_dnse.parquet         dvc add: ghi hash vào file .dvc
+                    │
+                    v
+           validate ──> features ──> evaluate   dvc repro: ghi hash vào dvc.lock
+                                        │
+                                        v
+                                  metrics.json  nằm thẳng trong Git
+```
+
+| File trong Git | Nội dung |
+|---|---|
+| [prices_dnse.parquet.dvc](../../data/raw/prices_dnse.parquet.dvc) | Hash của dữ liệu gốc |
+| [dvc.yaml](../../dvc.yaml) | Ba bước: lệnh, đầu vào (`deps`), đầu ra (`outs`) |
+| [dvc.lock](../../dvc.lock) | Hash của mọi đầu vào và đầu ra ở lần chạy gần nhất. DVC tự ghi, không sửa tay |
+| [metrics.json](../../metrics.json) | Điểm của các model, để pull request cho thấy điểm thay đổi ra sao |
+
+**Vì sao `ingest` không nằm trong pipeline?** Hôm nay tải và ngày mai tải sẽ ra kết quả khác nhau, nên không thể "chạy lại ra đúng như cũ". Vì vậy ta chụp lại kết quả bằng `dvc add` và coi nó là điểm bắt đầu.
+
+**Vì sao `uv.lock` là đầu vào của mọi bước?** Đổi phiên bản thư viện có thể đổi kết quả. Cái giá là cập nhật một thư viện không liên quan cũng làm pipeline chạy lại, mất chưa đến một phút.
+
+**Nối với MLflow:** hash của `features.parquet` trong `dvc.lock` chính là tag `features_md5` trong MLflow. Từ một model, bạn tìm được đúng dữ liệu đã train ra nó.
+
+## Các lệnh hay dùng
+
+| Lệnh | Làm gì |
+|---|---|
+| `uv run dvc status` | Có gì thay đổi so với lần chạy gần nhất? |
+| `uv run dvc repro` | Chạy lại những bước cần chạy |
+| `uv run dvc metrics diff` | Điểm thay đổi thế nào so với commit gần nhất? |
+| `uv run dvc add <file>` | Chụp lại phiên bản hiện tại của một file dữ liệu |
+| `uv run dvc checkout` | Đưa dữ liệu về đúng phiên bản mà Git đang trỏ tới, lấy từ cache |
+| `uv run dvc push`, `uv run dvc pull` | Gửi lên và lấy về từ remote |
+
+Quy trình khi train trên dữ liệu mới:
+
+```
+ingest → dvc add → dvc repro → git commit → dvc push → train
+```
+
+`train` đứng cuối vì nó từ chối chạy khi còn thay đổi chưa commit.
+
+## Tự thực hành
+
+Làm trên nhánh `main`, sau khi `git status` báo sạch.
+
+**1. Mất dữ liệu rồi lấy lại**
+
+```sh
+rm -r data/features
+uv run dvc status
+uv run dvc checkout
+```
+
+**2. Sửa model và xem điểm thay đổi**
+
+```sh
+sed -i 's/alpha: float = 1.0/alpha: float = 100000.0/' src/stock_prediction/models.py
+uv run dvc repro
+uv run dvc metrics diff
+```
+
+Để ý những bước nào được bỏ qua. Xem xong thì trả lại như cũ:
+
+```sh
+git restore src metrics.json dvc.lock
+uv run dvc checkout
+```
+
+**3. Lấy dữ liệu mới, rồi quay về dữ liệu cũ**
+
+```sh
+git switch -c data/thu
+uv run stock-prediction ingest
+uv run dvc status
+uv run dvc add data/raw/prices_dnse.parquet
+uv run dvc repro
+uv run dvc metrics diff
+git commit -am "data: thử dữ liệu mới"
+```
+
+Quay về bản cũ:
+
+```sh
+git switch main
+uv run dvc checkout
+uv run dvc repro
+```
+
+Muốn sang lại bản mới thì `git switch data/thu` rồi `uv run dvc checkout`. Chơi xong, đứng ở `main` và xóa nhánh thử: `git branch -D data/thu`.
+
+**Câu hỏi**
+
+1. Ở bài 2, vì sao `validate` và `features` được bỏ qua?
+2. Ở bài 3, `dvc metrics diff` không in ra gì dù dữ liệu đã đổi. Vì sao? Nếu nó báo điểm thay đổi thì bạn nghi ngờ điều gì?
+3. Chạy `git show --stat data/thu`: commit đó có những file nào? Dữ liệu thật nằm ở đâu?
+4. Đồng nghiệp clone repo này về rồi chạy `dvc checkout`. Chuyện gì xảy ra?
+
+<details>
+<summary>Đáp án</summary>
+
+1. Bạn chỉ sửa `models.py`, và trong `dvc.yaml` chỉ `evaluate` khai báo file đó là đầu vào.
+2. Điểm chỉ tính trên các phiên trước 2026, nên thêm vài phiên mới không ảnh hưởng. Nếu điểm đổi thì **quá khứ đã bị sửa**, thường là do giá điều chỉnh sau khi chia cổ tức. Đó chính là lý do cần DVC.
+3. Chỉ có `prices_dnse.parquet.dvc` và `dvc.lock`, mỗi file vài dòng hash. Dữ liệu thật nằm trong `.dvc/cache` trên máy bạn.
+4. Lỗi, vì cache của họ trống. Họ cần `dvc pull` từ một remote. Không có remote thì dữ liệu chỉ có một bản, và ổ cứng hỏng là mất.
+
+</details>
+
+## Lưu ý khi vận hành
+
+- **Quên `dvc push` là lỗi hay gặp nhất.** Git đã có hash nhưng remote chưa có dữ liệu, giống như deploy một manifest trỏ tới image chưa push. `uv run dvc status -c` cho biết còn thiếu gì.
+- **`git switch` không đổi dữ liệu.** Sau khi chuyển nhánh phải chạy `dvc checkout`. `dvc install` có thể tạo Git hook làm việc này tự động.
+- **Hash tính trên byte của file, không phải trên số liệu.** Cùng một bảng giá, ghi bằng pyarrow 27 và pyarrow 26 ra hai hash khác nhau. Hash khác nhau chưa chắc số liệu khác nhau, nhưng hash giống nhau thì số liệu chắc chắn giống nhau.
+- **Lỗi `requires 'dvc-s3'`:** thiếu gói phụ cho S3. Project cài sẵn bằng `dvc[s3]`.

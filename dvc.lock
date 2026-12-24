@@ -40,8 +40,8 @@ stages:
       isexec: true
     - path: uv.lock
       hash: md5
-      md5: db129c2272f6a4751c57135ba2071148
-      size: 289001
+      md5: 817faec1f1e5551f7946bfb40c7f00c7
+      size: 298105
       isexec: true
     outs:
     - path: data/validated/prices.parquet
@@ -79,8 +79,8 @@ stages:
       isexec: true
     - path: uv.lock
       hash: md5
-      md5: db129c2272f6a4751c57135ba2071148
-      size: 289001
+      md5: 817faec1f1e5551f7946bfb40c7f00c7
+      size: 298105
       isexec: true
     outs:
     - path: data/features/features.parquet
@@ -138,8 +138,8 @@ stages:
       isexec: true
     - path: uv.lock
       hash: md5
-      md5: db129c2272f6a4751c57135ba2071148
-      size: 289001
+      md5: 817faec1f1e5551f7946bfb40c7f00c7
+      size: 298105
       isexec: true
     outs:
     - path: data/evaluation/predictions.parquet
