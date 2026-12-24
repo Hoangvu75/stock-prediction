@@ -11,6 +11,7 @@ import httpx
 import pandas as pd
 
 from stock_prediction.data.compare import compare_sources
+from stock_prediction.data.dnse_auth import DnseAuth, MissingCredentialsError
 from stock_prediction.data.ingest import fetch_all, write_atomically
 from stock_prediction.data.sources import (
     DnseSource,
@@ -29,7 +30,7 @@ from stock_prediction.universe import Universe
 logger = logging.getLogger(__name__)
 
 SOURCES: dict[str, Callable[[httpx.Client], PriceSource]] = {
-    "dnse": DnseSource,
+    "dnse": lambda client: DnseSource(client, DnseAuth.load()),
     "yahoo": YahooSource,
 }
 # A source that needs more repairs than this is broken and should not be patched silently.
@@ -45,7 +46,12 @@ def ingest(args: argparse.Namespace) -> None:
     end = args.end or latest_complete_day(datetime.now(UTC))
     # Yahoo rejects the default httpx user agent
     with httpx.Client(timeout=30, headers={"User-Agent": "Mozilla/5.0"}) as client:
-        prices = fetch_all(SOURCES[args.source](client), symbols, args.start, end)
+        try:
+            source = SOURCES[args.source](client)
+        except MissingCredentialsError as error:
+            logger.error("%s", error)
+            raise SystemExit(1) from None
+        prices = fetch_all(source, symbols, args.start, end)
     write_atomically(prices, _prices_path(args.raw_dir, args.source))
 
 

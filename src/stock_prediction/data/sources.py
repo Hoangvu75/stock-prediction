@@ -49,9 +49,15 @@ def _is_transient(error: BaseException) -> bool:
     wait=wait_exponential_jitter(initial=1, max=20),
     reraise=True,
 )
-def _get_json(client: httpx.Client, url: str, params: dict[str, str | int]) -> Any:
-    response = client.get(url, params=params)
-    response.raise_for_status()
+def _get_json(
+    client: httpx.Client, url: str, params: dict[str, str | int], auth: httpx.Auth | None = None
+) -> Any:
+    response = client.get(url, params=params, auth=auth)
+    try:
+        response.raise_for_status()
+    except httpx.HTTPStatusError as error:
+        error.add_note(response.text[:500])  # the source's own explanation
+        raise
     return response.json()
 
 
@@ -72,28 +78,27 @@ def _normalise(frame: pd.DataFrame, epoch_seconds: Any, end: date) -> pd.DataFra
 
 
 class DnseSource:
-    """Chart API behind DNSE's own website.
-
-    It needs no key but is undocumented. DNSE's official OpenAPI (GET /price/ohlc) is the
-    replacement once an API key is available.
-    """
+    """DNSE's official OpenAPI. It needs an API key, which comes with a DNSE account."""
 
     name = "dnse"
-    _url = "https://services.entrade.com.vn/chart-api/v2/ohlcs/stock"
+    _url = "https://openapi.dnse.com.vn/price/ohlc"
 
-    def __init__(self, client: httpx.Client) -> None:
+    def __init__(self, client: httpx.Client, auth: httpx.Auth) -> None:
         self._client = client
+        self._auth = auth
 
     def fetch(self, symbol: str, start: date, end: date) -> pd.DataFrame:
         payload = _get_json(
             self._client,
             self._url,
             {
+                "type": "STOCK",
                 "symbol": symbol,
                 "resolution": "1D",
                 "from": _epoch(start),
                 "to": _epoch(end + timedelta(days=1)),
             },
+            self._auth,
         )
         if not payload.get("t"):
             raise NoDataError(f"{self.name}: no prices for {symbol}")
