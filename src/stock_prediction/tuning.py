@@ -81,8 +81,9 @@ def tune(data: pd.DataFrame, name: str, trials: int, tags: dict[str, str]) -> di
             {
                 "model": name,
                 "trials": trials,
-                "first_tuning": FIRST_TUNING.date(),
-                "first_test": FIRST_TEST.date(),
+                # From the folds themselves: a constant would hide that others were used
+                "first_tuning": folds[0].test.min().date(),
+                "last_tuning": folds[-1].test.max().date(),
             }
         )
         study.optimize(lambda trial: _trial_rank_ic(trial, data, folds, name), n_trials=trials)

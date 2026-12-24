@@ -107,8 +107,8 @@ def test_the_best_trial_wins_and_every_trial_is_recorded(
     assert parent.data.params == {
         "model": "stub",
         "trials": "11",
-        "first_tuning": "2018-01-01",
-        "first_test": "2022-01-01",
+        "first_tuning": "2020-01-01",
+        "last_tuning": str(DAYS[DAYS < FIRST_TEST][-HORIZON - 1].date()),
         "sign": str(best["sign"]),
     }
     assert best["sign"] > 0

@@ -37,7 +37,7 @@ Chạy sau khi thị trường đóng cửa.
 ```sh
 uv run stock-prediction ingest                    # tải giá từ DNSE
 uv run dvc add data/raw/prices_dnse.parquet       # chụp lại phiên bản dữ liệu này
-uv run dvc repro                                  # kiểm tra dữ liệu, tính feature, chấm điểm
+uv run dvc repro                                  # kiểm tra dữ liệu, tính feature, chấm điểm, mua bán thử
 uv run dvc metrics diff                           # điểm có đổi không?
 git commit -am "data: cập nhật giá"
 git push                                          # đẩy hash lên GitHub

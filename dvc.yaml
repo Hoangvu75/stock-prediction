@@ -48,3 +48,17 @@ stages:
       # In Git rather than in DVC, so that a pull request shows how the scores change
       - metrics.json:
           cache: false
+  backtest:
+    cmd: stock-prediction backtest
+    deps:
+      - config/universe.yaml
+      - data/evaluation/predictions.parquet
+      - data/validated/prices.parquet
+      - src/stock_prediction/backtest.py
+      - src/stock_prediction/cli.py
+      - src/stock_prediction/target.py
+      - src/stock_prediction/universe.py
+      - uv.lock
+    metrics:
+      - backtest.json:
+          cache: false

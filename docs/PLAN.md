@@ -195,7 +195,7 @@ Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính,
 - MLflow local: mỗi lần đánh giá được ghi lại kèm tham số, điểm, commit và hash dữ liệu. ✅ Ghi chú: [notes/mlflow.md](notes/mlflow.md).
 - MLflow model registry: `train` đăng ký version, `promote` chuyển alias `champion`, `predict` dùng champion. Code chưa commit thì không được đăng ký. ✅ Ghi chú: phần 2 của [notes/mlflow.md](notes/mlflow.md).
 - LightGBM, tham số dò bằng Optuna trên 2018–2021, so với ba baseline trên 2022–2025. ✅ Ghi chú: [notes/optuna.md](notes/optuna.md).
-- Backtest có tính phí.
+- Backtest có tính phí, và một lần kiểm tra trên holdout 2026. Model không có khả năng dự đoán ở 2026. ✅ Ghi chú: [notes/backtest.md](notes/backtest.md).
 - DVC: `dvc repro` chạy validate → features → evaluate; dữ liệu gốc được chụp lại bằng `dvc add`. ✅ Ghi chú: [notes/dvc.md](notes/dvc.md).
 - DVC remote: bucket Cloudflare R2, tạo bằng Terraform. ✅ Ghi chú: phần remote của [notes/dvc.md](notes/dvc.md).
 - **Xong khi:** `dvc repro` chạy hết từ validate đến evaluate (`ingest` nằm ngoài vì mỗi ngày tải ra một kết quả khác); checkout lại version dữ liệu cũ thì ra đúng metric cũ; có bảng so sánh LightGBM với ba baseline, kể cả khi LightGBM thua.
@@ -306,3 +306,4 @@ Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính,
 - 2026-12-24: dùng Cloudflare R2 làm object storage cho cả project, bỏ SeaweedFS khỏi kế hoạch.
 - 2026-12-24: chuyển sang DNSE OpenAPI chính thức. DNSE chỉ nhận mỗi chữ ký một lần, nên khi thử lại phải ký lại.
 - 2026-12-24: Phase 1, phần 8. LightGBM và Optuna. Chia lịch sử thành ba: dò tham số 2018–2021, so model 2022–2025, holdout từ 2026. Rank IC của LightGBM là 0,042, Ridge 0,018; sai số của cả hai vẫn không thấp hơn "giá đứng yên". Sửa cách chấm Rank IC: ngày đoán mọi mã giống nhau tính 0 điểm, vì Optuna từng lợi dụng chỗ này.
+- 2026-12-24: Phase 1, phần 9, và hết Phase 1. Backtest 2022–2025: LightGBM lãi 28,6%/năm sau phí, mua đều cả rổ 11,3%, nhưng phần lớn đến từ năm 2025 và danh sách mã bị survivorship bias. Kiểm tra một lần trên 2026: Rank IC −0,005, lỗ 15,2%/năm so với 12,2%. Đi tiếp với model này, vì mục tiêu là hệ thống quanh nó.
