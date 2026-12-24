@@ -46,7 +46,8 @@ def test_one_run_per_model_with_params_scores_and_versions(
     assert set(runs) == {"zero", "ridge"}
     ridge = runs["ridge"]
     assert ridge.data.params["alpha"] == "1.0"
-    assert ridge.data.params["holdout_start"] == "2026-01-01"
+    assert ridge.data.params["first_test"] == str(predictions["date"].min().date())
+    assert ridge.data.params["last_test"] == str(predictions["date"].max().date())
     expected = score(predictions, ["model"]).set_index("model").loc["ridge"]
     for metric in ("mae", "direction", "rank_ic"):
         assert ridge.data.metrics[metric] == pytest.approx(expected[metric])

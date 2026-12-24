@@ -6,7 +6,9 @@ It runs on Kubernetes and is deployed entirely through GitOps.
 The model is deliberately simple. The focus is the system around it: data validation, versioning,
 automated training, canary releases, monitoring and retraining.
 
-> **Status:** Phase 1, building the model locally. The pipeline runs from price ingestion to predictions, with a tuned LightGBM model in the MLflow registry; nothing is deployed yet.
+> **Status:** Phase 1 is done: the pipeline runs locally from price ingestion to predictions, with a tuned LightGBM model in the MLflow registry. Next is the Kubernetes platform; nothing is deployed yet.
+>
+> The model ranked stocks slightly better than chance on 2022–2025, but showed no skill in the final check on 2026 ([details](docs/notes/backtest.md), Vietnamese).
 >
 > This is a learning project, not investment advice.
 
@@ -46,7 +48,8 @@ uv run stock-prediction compare
 uv run stock-prediction validate                # writes data/validated/, or fails with a report
 uv run stock-prediction features                # writes features and the target to data/features/
 uv run stock-prediction evaluate                # walk-forward scores of LightGBM and the baselines, recorded in MLflow
-uv run dvc repro                                # the three steps above, skipping what has not changed
+uv run stock-prediction backtest                # what trading the predictions would have earned after costs
+uv run dvc repro                                # the four steps above, skipping what has not changed
 uv run stock-prediction tune                    # optional: searches hyperparameters with Optuna, writes params.yaml
 uv run stock-prediction train                   # registers a new LightGBM version; needs a clean Git tree
 uv run stock-prediction promote --version 1     # makes it the champion, also used to roll back

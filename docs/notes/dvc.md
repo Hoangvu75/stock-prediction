@@ -20,19 +20,19 @@ DVC tách làm hai: **Git giữ hash, DVC giữ dữ liệu.**
 ingest ──> data/raw/prices_dnse.parquet         dvc add: ghi hash vào file .dvc
                     │
                     v
-           validate ──> features ──> evaluate   dvc repro: ghi hash vào dvc.lock
-                                        │
-                                        v
-                                  metrics.json  nằm thẳng trong Git
+           validate ──> features ──> evaluate ──> backtest   dvc repro: ghi hash vào dvc.lock
+                                        │            │
+                                        v            v
+                                  metrics.json  backtest.json   nằm thẳng trong Git
 ```
 
 | File trong Git | Nội dung |
 |---|---|
 | [prices_dnse.parquet.dvc](../../data/raw/prices_dnse.parquet.dvc) | Hash của dữ liệu gốc |
-| [dvc.yaml](../../dvc.yaml) | Ba bước: lệnh, đầu vào (`deps`, `params`), đầu ra (`outs`) |
+| [dvc.yaml](../../dvc.yaml) | Bốn bước: lệnh, đầu vào (`deps`, `params`), đầu ra (`outs`) |
 | [params.yaml](../../params.yaml) | Tham số của các model. Đổi tham số thì `evaluate` chạy lại |
 | [dvc.lock](../../dvc.lock) | Hash của mọi đầu vào và đầu ra ở lần chạy gần nhất. DVC tự ghi, không sửa tay |
-| [metrics.json](../../metrics.json) | Điểm của các model, để pull request cho thấy điểm thay đổi ra sao |
+| [metrics.json](../../metrics.json), [backtest.json](../../backtest.json) | Điểm của các model và kết quả mua bán thử, để pull request cho thấy chúng thay đổi ra sao |
 
 **Vì sao `ingest` không nằm trong pipeline?** Hôm nay tải và ngày mai tải sẽ ra kết quả khác nhau, nên không thể "chạy lại ra đúng như cũ". Vì vậy ta chụp lại kết quả bằng `dvc add` và coi nó là điểm bắt đầu.
 
@@ -112,7 +112,7 @@ uv run dvc metrics diff
 Để ý những bước nào được bỏ qua. Xem xong thì trả lại như cũ:
 
 ```sh
-git restore params.yaml metrics.json dvc.lock
+git restore params.yaml metrics.json backtest.json dvc.lock
 uv run dvc checkout
 ```
 
@@ -163,7 +163,7 @@ Xong thì trả cache cũ về chỗ: `rm -r .dvc/cache && mv ~/dvc-cache-cu .dv
 <details>
 <summary>Đáp án</summary>
 
-1. Bạn chỉ sửa `ridge` trong `params.yaml`, và trong `dvc.yaml` chỉ `evaluate` khai báo nó là đầu vào.
+1. Bạn chỉ sửa `ridge` trong `params.yaml`, và trong `dvc.yaml` chỉ `evaluate` khai báo nó là đầu vào. `backtest` chạy lại vì dự đoán đã đổi.
 2. Điểm chỉ tính trên các phiên trước 2026, nên thêm vài phiên mới không ảnh hưởng. Nếu điểm đổi thì **quá khứ đã bị sửa**, thường là do giá điều chỉnh sau khi chia cổ tức. Đó chính là lý do cần DVC.
 3. Chỉ có `prices_dnse.parquet.dvc` và `dvc.lock`, mỗi file vài dòng hash. Dữ liệu thật nằm trong `.dvc/cache` trên máy bạn.
 4. Lỗi, vì cache của họ trống. Họ cần `dvc pull` để lấy từ R2, và phải được cấp key. Người không có key vẫn đọc được code và hash, nhưng không lấy được giá.

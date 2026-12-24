@@ -34,7 +34,7 @@ Mỗi lần chạy `stock-prediction evaluate`, mỗi model thành một run tro
 
 | Ghi lại | Để trả lời câu hỏi |
 |---|---|
-| Parameter: `alpha`, `horizon`, `holdout_start`... | Chạy với cấu hình nào? |
+| Parameter: `alpha`, `horizon`, `first_test`, `last_test`... | Chạy với cấu hình nào, chấm trên giai đoạn nào? |
 | Metric: `mae`, `direction`, `rank_ic`, và `fold_rank_ic` theo từng vòng thi | Kết quả ra sao? |
 | Artifact: `folds.csv` | Chi tiết từng vòng? |
 | Git commit (MLflow tự ghi) và tag `git_dirty` | Chạy bằng code nào? Có sửa gì chưa commit không? |

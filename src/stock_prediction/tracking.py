@@ -11,7 +11,7 @@ import git
 import mlflow
 import pandas as pd
 
-from stock_prediction.evaluation import FIRST_TEST, HOLDOUT_START, score
+from stock_prediction.evaluation import score
 from stock_prediction.models import Model
 from stock_prediction.target import HORIZON
 
@@ -38,8 +38,9 @@ def log_scores(name: str, params: Mapping[str, float], predictions: pd.DataFrame
             "model": name,
             **params,
             "horizon": HORIZON,
-            "first_test": FIRST_TEST.date(),
-            "holdout_start": HOLDOUT_START.date(),
+            # From the rows themselves: a constant would hide that other sessions were used
+            "first_test": predictions["date"].min().date(),
+            "last_test": predictions["date"].max().date(),
         }
     )
     # A model that never predicts a direction has no such metric

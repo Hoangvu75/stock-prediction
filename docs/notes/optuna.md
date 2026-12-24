@@ -139,11 +139,13 @@ Chạy lại đúng lệnh `tune` đó lần nữa: `git diff` có đổi không
 MLFLOW_SERVER_ENABLE_JOB_EXECUTION=false uv run mlflow server --workers 1
 ```
 
-Mở <http://localhost:5000>, chọn **Model training**, vào **Experiments** → `tuning`. Bấm dấu `+` cạnh `lightgbm` để hiện các trial. Gõ vào ô tìm kiếm:
+Mở <http://localhost:5000>, chọn **Model training**, vào **Experiments** → `tuning`. Gõ vào ô tìm kiếm:
 
 ```
 tags.state = "pruned"
 ```
+
+Bấm dấu `+` cạnh `lightgbm` để hiện các trial.
 
 - Mở một trial bị dừng, tab **Model metrics**: nó đi được mấy kỳ?
 
@@ -159,11 +161,12 @@ uv run dvc metrics diff
 ```
 
 - `lightgbm.rank_ic` tăng hay giảm? Model có giỏi hơn không?
+- Trên MLflow, so run này với run ở bài 1. Vì sao không so `best_rank_ic` của chúng với nhau được?
 
 Trả lại như cũ:
 
 ```sh
-git restore src params.yaml metrics.json dvc.lock
+git restore src params.yaml metrics.json backtest.json dvc.lock
 uv run dvc checkout
 ```
 
@@ -172,7 +175,7 @@ uv run dvc checkout
 
 1. Với cùng dữ liệu như lúc viết ghi chú, 20 trial cho 0,0546, thấp hơn một chút. Chạy lại ra đúng bộ đó, vì sampler dùng seed cố định và LightGBM chạy ở chế độ deterministic. Không lặp lại được thì không review được: người khác chạy ra số khác sẽ không biết ai đúng.
 2. Ít nhất 3 kỳ. Pruner được cấu hình không dừng ai trước đó, vì một hai kỳ đầu chưa nói lên điều gì.
-3. Tăng từ 0,042 lên 0,046. Con số đẹp hơn nhưng không nói gì về thực lực: ta đã xem đề rồi mới chọn bộ tham số hợp với đề. Nguy hiểm ở chỗ không có lỗi nào hiện ra, và mọi lần so sánh về sau trên giai đoạn này đều mất giá trị. Trong project, một test sẽ đỏ nếu `tune` nhìn vào giai đoạn thi.
+3. Tăng từ 0,042 lên 0,046. Con số đẹp hơn nhưng không nói gì về thực lực: ta đã xem đề rồi mới chọn bộ tham số hợp với đề. Nguy hiểm ở chỗ không có lỗi nào hiện ra, và mọi lần so sánh về sau trên giai đoạn này đều mất giá trị. Trong project, một test sẽ đỏ nếu `tune` nhìn vào giai đoạn thi. Hai `best_rank_ic` không so được vì chấm trên hai đề khác nhau: xem `first_tuning` và `last_tuning` của mỗi run.
 
 </details>
 

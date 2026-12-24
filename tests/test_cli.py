@@ -10,6 +10,7 @@ import pytest
 import yaml
 
 from stock_prediction import cli
+from stock_prediction.backtest import backtest
 from stock_prediction.data.dnse_auth import MissingCredentialsError
 from stock_prediction.data.sources import PriceSource
 from stock_prediction.evaluation import HOLDOUT_START
@@ -224,6 +225,48 @@ def test_evaluate_writes_predictions_of_every_model_before_the_holdout(
     assert metrics["zero"] == {"mae": zero_mae, "rank_ic": 0.0}
     assert set(metrics["ridge"]) == {"mae", "direction", "rank_ic"}
     assert set(metrics["lightgbm"]) == {"mae", "direction", "rank_ic"}
+
+
+@pytest.mark.usefixtures("params_file")
+def test_holdout_and_backtest_keep_the_periods_apart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO)
+    write_features_and_target(tmp_path)
+    (tmp_path / "universe.yaml").write_text(UNIVERSE, encoding="utf-8")
+    dates = pd.read_parquet(tmp_path / "features.parquet")[["symbol", "date"]]
+    dates.assign(open=100.0).to_parquet(tmp_path / "prices.parquet")
+    monkeypatch.chdir(tmp_path)
+    traded = []
+
+    def spy(predictions: pd.DataFrame, prices: pd.DataFrame) -> pd.DataFrame:
+        traded.append((predictions, prices))
+        return backtest(predictions, prices)
+
+    monkeypatch.setattr(cli, "trade", spy)
+
+    def run(*argv: str) -> None:
+        monkeypatch.setattr("sys.argv", ["prog", *argv])
+        cli.main()
+
+    run("evaluate", "--features-dir", ".")
+    run("holdout", "--features-dir", ".")
+    trading = ("--prices", "prices.parquet", "--universe", "universe.yaml")
+    run("backtest", *trading)
+    run("backtest", *trading, "--predictions", "data/holdout/predictions.parquet")
+
+    (before, prices_before), (after, prices_after) = traded
+    assert max(before["date"].max(), prices_before["date"].max()) < HOLDOUT_START
+    assert set(before["symbol"]) == {"AAA", "BBB", "CCC"}  # membership is not known yet
+    assert after["date"].min() >= HOLDOUT_START
+    assert prices_after["date"].max() == dates["date"].max()
+    change = pd.Timestamp("2026-03-02")
+    assert set(after.loc[after["date"] < change, "symbol"]) == {"AAA", "BBB"}
+    assert set(after.loc[after["date"] >= change, "symbol"]) == {"AAA", "CCC"}
+    assert (tmp_path / "data" / "holdout" / "metrics.json").exists()
+    metrics = json.loads((tmp_path / "backtest.json").read_text(encoding="utf-8"))
+    assert set(metrics) == {"zero", "historical_mean", "ridge", "lightgbm"}
+    assert "after costs, by year" in caplog.text
 
 
 def test_tune_rewrites_only_its_own_section(

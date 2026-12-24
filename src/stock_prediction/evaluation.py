@@ -19,6 +19,7 @@ from stock_prediction.target import HORIZON
 FIRST_TUNING = pd.Timestamp("2018-01-01")
 FIRST_TEST = pd.Timestamp("2022-01-01")
 HOLDOUT_START = pd.Timestamp("2026-01-01")
+HOLDOUT_END = pd.Timestamp("2027-01-01")
 
 
 @dataclass(frozen=True)
@@ -82,9 +83,14 @@ def predict_fold(
     )
 
 
-def walk_forward(data: pd.DataFrame, models: Mapping[str, Callable[[], Model]]) -> pd.DataFrame:
-    """Predictions of every model on every test fold's rows, by a model fitted on its train rows."""
-    folds = walk_forward_folds(pd.DatetimeIndex(data["date"].unique()))
+def walk_forward(
+    data: pd.DataFrame,
+    models: Mapping[str, Callable[[], Model]],
+    start: pd.Timestamp = FIRST_TEST,
+    end: pd.Timestamp = HOLDOUT_START,
+) -> pd.DataFrame:
+    """Predictions of every model on every fold in [start, end), by a model fitted on its past."""
+    folds = walk_forward_folds(pd.DatetimeIndex(data["date"].unique()), start, end)
     results = [
         predict_fold(data, fold, name, make_model)
         for name, make_model in models.items()

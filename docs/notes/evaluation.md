@@ -19,7 +19,7 @@ uv run stock-prediction evaluate
 - 8 vòng thi, mỗi vòng nửa năm, từ 2022H1 đến 2025H2. Mỗi vòng học mọi thứ có trước nó.
 - 5 phiên ngay trước mỗi kỳ thi bị bỏ, vì target của chúng nằm trong kỳ thi.
 - 2018–2021 dành cho việc dò tham số, xem [optuna.md](optuna.md). Không dùng để so các model.
-- Từ 2026 trở đi là **holdout**: để dành thi đúng một lần khi đã chọn xong model.
+- Từ 2026 trở đi là **holdout**: thi đúng một lần khi đã chọn xong model. Đã dùng ngày 2026-12-24, kết quả ở [backtest.md](backtest.md).
 - Ngày nào model đoán mọi mã giống hệt nhau thì Rank IC của ngày đó là 0.
 
 Code: [evaluation.py](../../src/stock_prediction/evaluation.py) và [models.py](../../src/stock_prediction/models.py).
@@ -35,7 +35,7 @@ Code: [evaluation.py](../../src/stock_prediction/evaluation.py) và [models.py](
 
 - Không model nào có sai số thấp hơn "giá đứng yên".
 - Luôn đoán "tăng" đã đúng 51,1%, nên 51,3% không phải là thành tích.
-- `lightgbm` xếp hạng các mã tốt nhất, nhưng vẫn yếu: 2 trong 8 kỳ có Rank IC âm. Tín hiệu này có đủ bù phí giao dịch hay không thì phải backtest mới biết.
+- `lightgbm` xếp hạng các mã tốt nhất, nhưng vẫn yếu: 2 trong 8 kỳ có Rank IC âm. Mua bán theo nó thì ra sao: xem [backtest.md](backtest.md).
 - Trước 2026-12-24, điểm tính trên 2018–2025 (16 kỳ), nên không so trực tiếp được với bảng này.
 
 ## Vì sao không chia ngẫu nhiên

@@ -12,6 +12,8 @@ import httpx
 import pandas as pd
 import yaml
 
+from stock_prediction.backtest import backtest as trade
+from stock_prediction.backtest import summarise, yearly
 from stock_prediction.data.compare import compare_sources
 from stock_prediction.data.dnse_auth import DnseAuth, MissingCredentialsError
 from stock_prediction.data.ingest import fetch_all, write_atomically
@@ -22,7 +24,13 @@ from stock_prediction.data.sources import (
     latest_complete_day,
 )
 from stock_prediction.data.validate import InvalidPricesError, repair_ohlc, validate_prices
-from stock_prediction.evaluation import score, walk_forward
+from stock_prediction.evaluation import (
+    FIRST_TEST,
+    HOLDOUT_END,
+    HOLDOUT_START,
+    score,
+    walk_forward,
+)
 from stock_prediction.features import build_features
 from stock_prediction.listings import load_listings
 from stock_prediction.models import load_models
@@ -132,7 +140,7 @@ def evaluate(args: argparse.Namespace) -> None:
 
     data, files = _training_data(args.features_dir)
     models = load_models(args.params)
-    predictions = walk_forward(data, models)
+    predictions = walk_forward(data, models, args.start, args.end)
     write_atomically(predictions, args.output_dir / "predictions.parquet")
     logger.info(
         "evaluated %d folds, test sessions %s to %s",
@@ -155,6 +163,28 @@ def evaluate(args: argparse.Namespace) -> None:
     }
     args.metrics.write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
     log_evaluation(predictions, models, files)
+
+
+def backtest(args: argparse.Namespace) -> None:
+    predictions, prices = pd.read_parquet(args.predictions), pd.read_parquet(args.prices)
+    if predictions["date"].max() < HOLDOUT_START:
+        # The last holding periods would otherwise end at prices of the holdout
+        prices = prices[prices["date"] < HOLDOUT_START]
+    # Before the first known membership, stocks that joined the index later are traded too. They
+    # are the ones that did well, so compare with the zero model, which holds the same stocks.
+    universe = Universe.load(args.universe)
+    known = pd.Timestamp(universe.periods[0].effective_from)
+    tradable = [
+        date < known or symbol in universe.members(date.date())
+        for date, symbol in zip(predictions["date"], predictions["symbol"], strict=True)
+    ]
+    periods = trade(predictions[tradable], prices)
+    summary = summarise(periods)
+    tables = {"per year of the period": summary, "after costs, by year": yearly(periods)}
+    for title, table in tables.items():
+        logger.info("%s:\n%s", title, table.to_string(float_format="{:.3f}".format))
+    metrics = summary.round(6).to_dict("index")
+    args.metrics.write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
 
 
 def train(args: argparse.Namespace) -> None:
@@ -235,7 +265,25 @@ def build_parser() -> argparse.ArgumentParser:
     command.add_argument("--output-dir", type=Path, default=Path("data/evaluation"))
     command.add_argument("--metrics", type=Path, default=Path("metrics.json"))
     command.add_argument("--params", type=Path, default=Path("params.yaml"))
-    command.set_defaults(run=evaluate)
+    command.set_defaults(run=evaluate, start=FIRST_TEST, end=HOLDOUT_START)
+
+    command = commands.add_parser(
+        "holdout", help="the final check of the chosen model on 2026; not for choosing a model"
+    )
+    command.add_argument("--features-dir", type=Path, default=Path("data/features"))
+    command.add_argument("--output-dir", type=Path, default=Path("data/holdout"))
+    command.add_argument("--metrics", type=Path, default=Path("data/holdout/metrics.json"))
+    command.add_argument("--params", type=Path, default=Path("params.yaml"))
+    command.set_defaults(run=evaluate, start=HOLDOUT_START, end=HOLDOUT_END)
+
+    command = commands.add_parser("backtest", help="what trading the predictions would have earned")
+    command.add_argument(
+        "--predictions", type=Path, default=Path("data/evaluation/predictions.parquet")
+    )
+    command.add_argument("--prices", type=Path, default=Path("data/validated/prices.parquet"))
+    command.add_argument("--universe", type=Path, default=Path("config/universe.yaml"))
+    command.add_argument("--metrics", type=Path, default=Path("backtest.json"))
+    command.set_defaults(run=backtest)
 
     command = commands.add_parser("train", help="train a model and register a new version")
     command.add_argument("--features-dir", type=Path, default=Path("data/features"))

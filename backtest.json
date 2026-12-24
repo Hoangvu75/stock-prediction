@@ -1,0 +1,26 @@
+{
+  "zero": {
+    "annual_gross": 0.113967,
+    "annual_net": 0.11333,
+    "turnover": 0.000971,
+    "max_drawdown": -0.37086
+  },
+  "historical_mean": {
+    "annual_gross": -0.029353,
+    "annual_net": -0.031287,
+    "turnover": 0.008114,
+    "max_drawdown": -0.570241
+  },
+  "ridge": {
+    "annual_gross": 0.237483,
+    "annual_net": 0.115912,
+    "turnover": 0.516824,
+    "max_drawdown": -0.429002
+  },
+  "lightgbm": {
+    "annual_gross": 0.402378,
+    "annual_net": 0.285621,
+    "turnover": 0.434101,
+    "max_drawdown": -0.375768
+  }
+}
