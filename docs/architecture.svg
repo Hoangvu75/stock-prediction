@@ -67,7 +67,7 @@
   <text class="sub" x="72" y="400">DNSE, Yahoo</text>
   <rect x="40" y="492" width="64" height="64" fill="#7AA116"/><use href="#storage" x="50" y="502" width="44" height="44"/>
   <text class="name" x="72" y="574">Cloudflare R2</text>
-  <text class="sub" x="72" y="590">Data frozen by DVC</text>
+  <text class="sub" x="72" y="590">Data and models</text>
   <rect x="1058" y="112" width="64" height="64" fill="#232F3E"/><use href="#github" x="1068" y="122" width="44" height="44"/>
   <text class="name" x="1090" y="194">GitOps repository</text>
   <text class="sub" x="1090" y="210">Desired state</text>
@@ -102,9 +102,6 @@
   <text class="sub" x="850" y="400">CloudNativePG</text>
 
   <!-- Training pipeline -->
-  <rect x="208" y="492" width="64" height="64" fill="#7AA116"/><use href="#storage" x="218" y="502" width="44" height="44"/>
-  <text class="name" x="240" y="574">SeaweedFS</text>
-  <text class="sub" x="240" y="590">Object storage</text>
   <rect x="353" y="492" width="64" height="64" fill="#01A88D"/><use href="#train" x="363" y="502" width="44" height="44"/>
   <text class="name" x="385" y="574">Train and tune</text>
   <text class="sub" x="385" y="590">LightGBM, Optuna</text>
@@ -138,9 +135,8 @@
   <polyline class="arrow" points="422,334 493,334" marker-end="url(#arrow)"/>
   <polyline class="arrow" points="567,334 638,334" marker-end="url(#arrow)"/>
   <polyline class="arrow" points="712,334 813,334" marker-end="url(#arrow)"/>
-  <polyline class="arrow" points="240,408 240,487" marker-end="url(#arrow)"/>
-  <polyline class="arrow" points="203,524 109,524" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
-  <polyline class="arrow" points="277,524 348,524" marker-end="url(#arrow)"/>
+  <polyline class="arrow" points="240,408 240,508 109,508" marker-end="url(#arrow)"/>
+  <polyline class="arrow" points="109,540 348,540" marker-end="url(#arrow)"/>
   <polyline class="arrow" points="422,524 493,524" marker-end="url(#arrow)"/>
   <polyline class="arrow" points="567,524 638,524" marker-end="url(#arrow)"/>
   <polyline class="arrow" points="712,524 1190,524 1190,144 1127,144" marker-end="url(#arrow)"/>
@@ -153,6 +149,7 @@
   <polyline class="arrow" points="385,677 385,598" marker-end="url(#arrow)"/>
   <polyline class="arrow" points="1053,334 946,334" marker-end="url(#arrow)"/>
   <text class="note" x="250" y="432" text-anchor="start">Raw prices, features</text>
+  <text class="note" x="162" y="558" text-anchor="start">Data frozen by DVC</text>
   <text class="note" x="1182" y="499" text-anchor="end">Pull request:</text>
   <text class="note" x="1182" y="515" text-anchor="end">new model version</text>
   <text class="note" x="978" y="325" text-anchor="middle">Images</text>
@@ -163,7 +160,7 @@
   <circle cx="312" cy="316" r="11"/><text class="step" x="312" y="320.5">2</text>
   <circle cx="457" cy="316" r="11"/><text class="step" x="457" y="320.5">3</text>
   <circle cx="776" cy="316" r="11"/><text class="step" x="776" y="320.5">4</text>
-  <circle cx="300" cy="506" r="11"/><text class="step" x="300" y="510.5">5</text>
+  <circle cx="290" cy="522" r="11"/><text class="step" x="290" y="526.5">5</text>
   <circle cx="616" cy="506" r="11"/><text class="step" x="616" y="510.5">6</text>
   <circle cx="772" cy="506" r="11"/><text class="step" x="772" y="510.5">7</text>
   <circle cx="978" cy="126" r="11"/><text class="step" x="978" y="130.5">8</text>

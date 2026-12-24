@@ -68,6 +68,6 @@ with `ingest`, which downloads the latest prices. Yahoo data is for personal use
 |---|---|
 | `stock-prediction` (this one) | Python code, tests, container images, CI |
 | [`stock-prediction-gitops`](https://github.com/Hoangvu75/stock-prediction-gitops) | Desired state of the cluster, synced by Argo CD |
-| [`stock-prediction-terraform`](https://github.com/Hoangvu75/stock-prediction-terraform) | Cloud resources outside the cluster: the Cloudflare R2 bucket for DVC data |
+| [`stock-prediction-terraform`](https://github.com/Hoangvu75/stock-prediction-terraform) | Cloud resources outside the cluster: object storage in Cloudflare R2 |
 
 The full roadmap, tool choices and their reasons are in [docs/PLAN.md](docs/PLAN.md) (Vietnamese).

@@ -26,7 +26,7 @@ stock-prediction evaluate ──> kho metadata: tham số, metric, tag     (loca
 trình duyệt ──> mlflow server ────────┘
 ```
 
-Ở local, hai kho này là file trong thư mục project và không commit lên Git. Ở Phase 2, chúng thành PostgreSQL và SeaweedFS. Code không phải sửa, chỉ cần đặt biến `MLFLOW_TRACKING_URI` trỏ tới server.
+Ở local, hai kho này là file trong thư mục project và không commit lên Git. Ở Phase 2, chúng thành PostgreSQL và một bucket Cloudflare R2. Code không phải sửa, chỉ cần đặt biến `MLFLOW_TRACKING_URI` trỏ tới server.
 
 ## Dùng trong project này
 

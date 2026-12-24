@@ -67,7 +67,7 @@ Trọng tâm là học MLOps. Model đơn giản, hệ thống quanh nó phải 
 
 ![Sơ đồ kiến trúc](architecture.svg)
 
-Giải thích từng bước nằm trong [README](../README.md#planned-architecture). Hai điểm không vẽ trong hình: pipeline hằng ngày chạy bằng CronWorkflow vào chiều tối các ngày giao dịch, giờ Việt Nam; và mọi thành phần nhận secret từ Vault qua Vault Secrets Operator.
+Giải thích từng bước nằm trong [README](../README.md#planned-architecture). Ba điểm không vẽ trong hình: pipeline hằng ngày chạy bằng CronWorkflow vào chiều tối các ngày giao dịch, giờ Việt Nam; mọi thành phần nhận secret từ Vault qua Vault Secrets Operator; và MLflow cũng lưu file model ở R2.
 
 ### Bốn nguyên tắc
 
@@ -80,7 +80,7 @@ Giải thích từng bước nằm trong [README](../README.md#planned-architect
 
 - `stock-prediction`: code Python, Dockerfile, CI, test.
 - `stock-prediction-gitops`: Argo CD app-of-apps, Helm values, Kustomize overlay cho `staging` và `prod`.
-- `stock-prediction-terraform`: tài nguyên cloud nằm ngoài cluster, hiện là bucket Cloudflare R2 cho DVC.
+- `stock-prediction-terraform`: tài nguyên cloud nằm ngoài cluster, tức các bucket Cloudflare R2. Hiện có bucket cho DVC; bucket khác được tạo khi đến phase cần.
 
 ## 4. Chọn công cụ
 
@@ -93,7 +93,7 @@ Phiên bản được kiểm tra ngày 2026-12-23; khi cài sẽ pin version c�
 | Cluster | kind | Đã cài sẵn |
 | GitOps | Argo CD | Chuẩn phổ biến, app-of-apps |
 | CI | GitHub Actions + GHCR | Không phải tự vận hành |
-| Object storage | SeaweedFS | Repo MinIO đã archived |
+| Object storage | Cloudflare R2 | Dịch vụ có sẵn, cùng API với S3, miễn phí đến 10GB. Được và mất ở mục dưới |
 | Database | PostgreSQL qua CloudNativePG | Một operator lo cả MLflow, log dự đoán và pgvector |
 | Kiểm tra dữ liệu | Pandera | Gọn hơn Great Expectations, viết như code test |
 | Version dữ liệu | DVC, remote là Cloudflare R2 | Nhiều doanh nghiệp yêu cầu; giá điều chỉnh đổi ngược về quá khứ nên thực sự cần. Cách dùng ở mục dưới |
@@ -113,12 +113,19 @@ Phiên bản được kiểm tra ngày 2026-12-23; khi cài sẽ pin version c�
 | | DVC | MLflow |
 |---|---|---|
 | Trả lời câu hỏi | Model này train trên **đúng dữ liệu nào**? | Lần train này dùng tham số gì, **kết quả ra sao**, model nào đang được chọn? |
-| Lưu gì | File `.dvc` nhỏ (chứa hash) nằm trong Git, dữ liệu thật nằm ở S3 | Param, metric, artifact, model registry |
+| Lưu gì | File `.dvc` nhỏ (chứa hash) nằm trong Git, dữ liệu thật nằm ở R2 | Param, metric, artifact, model registry |
 
-- **Dữ liệu hằng ngày không qua DVC**, chỉ ghi vào S3 theo ngày. Nếu không, mỗi ngày sẽ có một commit vô ích.
+- **Dữ liệu hằng ngày không qua DVC**, chỉ ghi vào R2 theo ngày. Nếu không, mỗi ngày sẽ có một commit vô ích.
 - **Mỗi lần train** thì đóng băng một bộ dữ liệu, `dvc add` + `dvc push`, gắn Git tag `data-YYYYMMDD`, rồi ghi tag và hash vào MLflow run.
 - Repo public chỉ lộ hash, không lộ dữ liệu giá.
 - Ở local, các bước được khai báo trong `dvc.yaml` để chạy `dvc repro`. Trong cluster, Argo Workflows gọi cùng những bước đó.
+
+### Mọi object storage đều ở Cloudflare R2
+
+DVC, artifact của MLflow, giá và feature hằng ngày, về sau cả backup Postgres đều nằm ở R2, mỗi loại một bucket riêng tư. Trong cluster không cài object storage nào.
+
+- **Được:** tốn ít RAM hơn, không phải tự vận hành storage, xóa cluster dựng lại thì dữ liệu vẫn còn.
+- **Mất:** cluster phải có internet mới đọc và ghi được dữ liệu.
 
 ### Để sau, khi có lý do
 
@@ -127,7 +134,7 @@ Phiên bản được kiểm tra ngày 2026-12-23; khi cài sẽ pin version c�
 | Feast | Phase 7, sau khi đã tự làm phần feature và hiểu nó giải quyết gì |
 | pgvector, Ollama | Phase 8 (RAG) |
 | Kafka, Flink | Chỉ khi chuyển sang dữ liệu trong phiên. Dữ liệu ngày không cần |
-| Terraform cho hạ tầng | Khi đưa lên cloud (trước đó chỉ dùng để cấu hình Vault) |
+| Terraform cho cluster | Khi đưa lên cloud (trước đó chỉ dùng cho bucket R2 và cấu hình Vault) |
 
 ### Không dùng
 
@@ -196,17 +203,19 @@ Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính,
 ### Phase 2: Platform bằng GitOps
 
 - Script bootstrap: kind (tắt CNI mặc định và kube-proxy) → Gateway API CRD → Cilium → Argo CD. Cilium phải có trước vì không có CNI thì pod Argo CD không chạy được; sau đó Argo CD nhận quản lý luôn Cilium.
-- Phần còn lại đi qua Git, theo sync wave: cert-manager, Vault + VSO, CloudNativePG, SeaweedFS, MLflow, kube-prometheus-stack, metrics-server.
+- Phần còn lại đi qua Git, theo sync wave: cert-manager, Vault + VSO, CloudNativePG, MLflow, kube-prometheus-stack, metrics-server.
 - Cilium Gateway chạy chế độ `hostNetwork`, map port ra Windows qua `extraPortMappings` của kind. Dùng chung một Gateway, vì ở chế độ này mỗi Gateway chiếm một port.
 - Vault chạy 1 replica, lưu bằng Raft. Script lo việc init, unseal và nạp secret ban đầu; unseal key và root token để ngoài Git.
-- Credential của DVC remote lấy từ Vault. Lúc này thay token admin đang dùng ở local bằng token chỉ đọc/ghi một bucket.
-- **Xong khi:** xóa cluster rồi dựng lại bằng một script + Argo CD; MLflow lưu được artifact vào SeaweedFS; không có secret nào trong Git.
+- Bucket R2 cho artifact của MLflow, tạo trong repo Terraform.
+- Credential của R2 lấy từ Vault, mỗi ứng dụng một token chỉ đọc/ghi bucket của nó, kể cả DVC. Token admin đang dùng ở local không đưa vào cluster.
+- **Xong khi:** xóa cluster rồi dựng lại bằng một script + Argo CD; MLflow lưu được artifact vào R2; không có secret nào trong Git.
 - **Lưu ý:** Vault bị khóa (sealed) mỗi lần pod restart, tức là mỗi lần bật lại máy phải chạy script unseal. Production thường dùng auto-unseal qua KMS của cloud.
 
 ### Phase 3: Pipeline trong cluster
 
 - Đóng gói các bước thành image, CI build, scan và push theo digest.
 - WorkflowTemplate + CronWorkflow: luồng hằng ngày (ingest, predict) và hằng tuần (train). Đặt timezone `Asia/Ho_Chi_Minh`, tự bỏ qua ngày nghỉ.
+- Giá và feature hằng ngày ghi vào một bucket R2 riêng.
 - Bước train đóng băng dữ liệu bằng DVC và đẩy Git tag.
 - So phiên mới nhất với một lịch giao dịch độc lập. Lệnh `validate` không thấy được trường hợp mọi mã cùng thiếu một phiên.
 - Quality gate: tốt hơn baseline, không tệ hơn champion, đúng schema, đạt ngưỡng latency.
@@ -235,7 +244,7 @@ Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính,
 
 - Kyverno, ký image bằng cosign, CiliumNetworkPolicy (quan sát bằng Hubble), RBAC tối thiểu, securityContext.
 - Vault cấp tài khoản Postgres động, có thời hạn, thay cho mật khẩu cố định.
-- HPA/PDB, load test bằng k6, backup và restore Postgres.
+- HPA/PDB, load test bằng k6, backup Postgres lên R2 và restore.
 - Runbook, model card.
 - **Xong khi:** image chưa ký bị từ chối; restore được Postgres từ backup; xóa pod bất kỳ mà API vẫn chạy.
 
@@ -276,6 +285,7 @@ Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính,
 - [x] Dùng DVC, Cilium (CNI + Gateway), HashiCorp Vault (2026-12-23).
 - [x] Repo GitHub để public (2026-12-23).
 - [x] DVC remote: Cloudflare R2, vì miễn phí đến 10GB và dùng chung API với S3 (2026-12-24). Nằm ngoài cluster kind, vì cluster sẽ bị xóa và dựng lại nhiều lần, còn dữ liệu thì phải giữ.
+- [x] Object storage của cả project: Cloudflare R2, thay cho SeaweedFS (2026-12-24).
 
 ## 10. Nhật ký
 
@@ -292,3 +302,4 @@ Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính,
 - 2026-12-24: Phase 1, phần 7. Pipeline bằng DVC. Quay về dữ liệu cũ thì ra đúng hash và điểm cũ. Đã thử push/pull với SeaweedFS chạy bằng Docker; chưa chọn nơi đặt remote chính thức.
 - 2026-12-24: chọn Cloudflare R2 làm DVC remote, tạo repo `stock-prediction-terraform`. Terraform không tạo API token, để không phải cấp cho nó quyền tạo token và để secret không nằm trong state.
 - 2026-12-24: DVC remote chạy trên Cloudflare R2. Clone mới, không có cache, `dvc pull` lấy về đủ dữ liệu và đúng hash.
+- 2026-12-24: dùng Cloudflare R2 làm object storage cho cả project, bỏ SeaweedFS khỏi kế hoạch.
