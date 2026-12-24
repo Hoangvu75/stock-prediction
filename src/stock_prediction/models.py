@@ -1,11 +1,15 @@
 """Models that predict the target from the features, all behind one interface."""
 
 from collections.abc import Callable, Mapping
+from functools import partial
+from pathlib import Path
 from typing import Protocol
 
 import numpy as np
 import numpy.typing as npt
 import pandas as pd
+import yaml
+from lightgbm import LGBMRegressor
 from sklearn.linear_model import Ridge
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
@@ -63,8 +67,29 @@ class LinearModel:
         return np.asarray(self.pipeline.predict(features[list(FEATURES)]), dtype="float64")
 
 
-BASELINES: dict[str, Callable[[], Model]] = {
-    "zero": ZeroReturn,
-    "historical_mean": HistoricalMean,
-    "ridge": LinearModel,
-}
+class LightGbmModel:
+    """Gradient-boosted trees, which can learn thresholds and interactions that Ridge cannot."""
+
+    def __init__(self, **params: float) -> None:
+        self.params: Mapping[str, float] = params
+        # Deterministic, so that a tuning result or a registered version can be reproduced
+        self.regressor = LGBMRegressor(
+            random_state=0, deterministic=True, force_row_wise=True, verbose=-1
+        ).set_params(**params)
+
+    def fit(self, features: pd.DataFrame, target: pd.Series) -> None:
+        self.regressor.fit(features[list(FEATURES)], target)
+
+    def predict(self, features: pd.DataFrame) -> npt.NDArray[np.float64]:
+        return np.asarray(self.regressor.predict(features[list(FEATURES)]), dtype="float64")
+
+
+def load_models(path: Path) -> dict[str, Callable[[], Model]]:
+    """The models to compare, with the hyperparameters that `stock-prediction tune` chose."""
+    params = yaml.safe_load(path.read_text(encoding="utf-8"))
+    return {
+        "zero": ZeroReturn,
+        "historical_mean": HistoricalMean,
+        "ridge": partial(LinearModel, **params["ridge"]),
+        "lightgbm": partial(LightGbmModel, **params["lightgbm"]),
+    }

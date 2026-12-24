@@ -16,27 +16,31 @@ Hai câu nên hỏi khi nhận một model: "chia train/test theo thời gian ha
 uv run stock-prediction evaluate
 ```
 
-- 16 vòng thi, mỗi vòng nửa năm, từ 2018H1 đến 2025H2. Mỗi vòng chỉ học những gì có trước nó.
+- 8 vòng thi, mỗi vòng nửa năm, từ 2022H1 đến 2025H2. Mỗi vòng học mọi thứ có trước nó.
 - 5 phiên ngay trước mỗi kỳ thi bị bỏ, vì target của chúng nằm trong kỳ thi.
+- 2018–2021 dành cho việc dò tham số, xem [optuna.md](optuna.md). Không dùng để so các model.
 - Từ 2026 trở đi là **holdout**: để dành thi đúng một lần khi đã chọn xong model.
+- Ngày nào model đoán mọi mã giống hệt nhau thì Rank IC của ngày đó là 0.
 
 Code: [evaluation.py](../../src/stock_prediction/evaluation.py) và [models.py](../../src/stock_prediction/models.py).
 
-## Kết quả baseline (2026-12-23)
+## Kết quả (2026-12-24)
 
 | Model | Cách đoán | Sai số (MAE) | Đúng chiều | Rank IC |
 |---|---|---|---|---|
-| `zero` | Giá đứng yên | **3,51%** | không có | không có |
-| `historical_mean` | Mức tăng trung bình trước đây của mã đó | 3,55% | 51,9% | 0,022 |
-| `ridge` | Hồi quy tuyến tính trên 18 feature | 3,55% | 51,7% | 0,034 |
+| `zero` | Giá đứng yên | **3,35%** | không có | 0 |
+| `historical_mean` | Mức tăng trung bình trước đây của mã đó | 3,36% | 51,3% | 0,025 |
+| `ridge` | Hồi quy tuyến tính trên 18 feature | 3,37% | 51,2% | 0,018 |
+| `lightgbm` | Nhiều cây quyết định nối tiếp nhau | 3,37% | 50,8% | **0,042** |
 
 - Không model nào có sai số thấp hơn "giá đứng yên".
-- Luôn đoán "tăng" đã đúng 52,1%, nên 51,7% không phải là thành tích.
-- `ridge` chỉ hơn ở việc xếp hạng các mã, và mức hơn này rất yếu. Đây là mốc LightGBM phải vượt qua.
+- Luôn đoán "tăng" đã đúng 51,1%, nên 51,3% không phải là thành tích.
+- `lightgbm` xếp hạng các mã tốt nhất, nhưng vẫn yếu: 2 trong 8 kỳ có Rank IC âm. Tín hiệu này có đủ bù phí giao dịch hay không thì phải backtest mới biết.
+- Trước 2026-12-24, điểm tính trên 2018–2025 (16 kỳ), nên không so trực tiếp được với bảng này.
 
 ## Vì sao không chia ngẫu nhiên
 
-Cùng một model cây quyết định, cùng dữ liệu, chỉ khác cách chia:
+Cùng một model cây quyết định, cùng dữ liệu, chỉ khác cách chia (đo trên 2018–2025):
 
 | Cách chia | Đúng chiều | Rank IC |
 |---|---|---|

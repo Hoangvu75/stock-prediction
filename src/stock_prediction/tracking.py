@@ -42,7 +42,7 @@ def log_scores(name: str, params: Mapping[str, float], predictions: pd.DataFrame
             "holdout_start": HOLDOUT_START.date(),
         }
     )
-    # A model without a direction or a ranking has no such metric
+    # A model that never predicts a direction has no such metric
     scores = score(predictions, ["model"]).set_index("model").loc[name].dropna().to_dict()
     mlflow.log_metrics({str(metric): float(value) for metric, value in scores.items()})
     folds = score(predictions, ["fold"])

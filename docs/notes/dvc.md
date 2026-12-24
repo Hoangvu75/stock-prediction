@@ -29,7 +29,8 @@ ingest ──> data/raw/prices_dnse.parquet         dvc add: ghi hash vào file 
 | File trong Git | Nội dung |
 |---|---|
 | [prices_dnse.parquet.dvc](../../data/raw/prices_dnse.parquet.dvc) | Hash của dữ liệu gốc |
-| [dvc.yaml](../../dvc.yaml) | Ba bước: lệnh, đầu vào (`deps`), đầu ra (`outs`) |
+| [dvc.yaml](../../dvc.yaml) | Ba bước: lệnh, đầu vào (`deps`, `params`), đầu ra (`outs`) |
+| [params.yaml](../../params.yaml) | Tham số của các model. Đổi tham số thì `evaluate` chạy lại |
 | [dvc.lock](../../dvc.lock) | Hash của mọi đầu vào và đầu ra ở lần chạy gần nhất. DVC tự ghi, không sửa tay |
 | [metrics.json](../../metrics.json) | Điểm của các model, để pull request cho thấy điểm thay đổi ra sao |
 
@@ -46,6 +47,7 @@ ingest ──> data/raw/prices_dnse.parquet         dvc add: ghi hash vào file 
 | `uv run dvc status` | Có gì thay đổi so với lần chạy gần nhất? |
 | `uv run dvc repro` | Chạy lại những bước cần chạy |
 | `uv run dvc metrics diff` | Điểm thay đổi thế nào so với commit gần nhất? |
+| `uv run dvc params diff` | Tham số thay đổi thế nào so với commit gần nhất? |
 | `uv run dvc add <file>` | Chụp lại phiên bản hiện tại của một file dữ liệu |
 | `uv run dvc checkout` | Đưa dữ liệu về đúng phiên bản mà Git đang trỏ tới, lấy từ cache |
 | `uv run dvc push`, `uv run dvc pull` | Gửi lên và lấy về từ remote |
@@ -98,10 +100,11 @@ uv run dvc status
 uv run dvc checkout
 ```
 
-**2. Sửa model và xem điểm thay đổi**
+**2. Sửa tham số và xem điểm thay đổi**
 
 ```sh
-sed -i 's/alpha: float = 1.0/alpha: float = 100000.0/' src/stock_prediction/models.py
+sed -i 's/alpha: .*/alpha: 1.0/' params.yaml
+uv run dvc params diff
 uv run dvc repro
 uv run dvc metrics diff
 ```
@@ -109,7 +112,7 @@ uv run dvc metrics diff
 Để ý những bước nào được bỏ qua. Xem xong thì trả lại như cũ:
 
 ```sh
-git restore src metrics.json dvc.lock
+git restore params.yaml metrics.json dvc.lock
 uv run dvc checkout
 ```
 
@@ -160,7 +163,7 @@ Xong thì trả cache cũ về chỗ: `rm -r .dvc/cache && mv ~/dvc-cache-cu .dv
 <details>
 <summary>Đáp án</summary>
 
-1. Bạn chỉ sửa `models.py`, và trong `dvc.yaml` chỉ `evaluate` khai báo file đó là đầu vào.
+1. Bạn chỉ sửa `ridge` trong `params.yaml`, và trong `dvc.yaml` chỉ `evaluate` khai báo nó là đầu vào.
 2. Điểm chỉ tính trên các phiên trước 2026, nên thêm vài phiên mới không ảnh hưởng. Nếu điểm đổi thì **quá khứ đã bị sửa**, thường là do giá điều chỉnh sau khi chia cổ tức. Đó chính là lý do cần DVC.
 3. Chỉ có `prices_dnse.parquet.dvc` và `dvc.lock`, mỗi file vài dòng hash. Dữ liệu thật nằm trong `.dvc/cache` trên máy bạn.
 4. Lỗi, vì cache của họ trống. Họ cần `dvc pull` để lấy từ R2, và phải được cấp key. Người không có key vẫn đọc được code và hash, nhưng không lấy được giá.

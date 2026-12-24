@@ -3,12 +3,14 @@
 import argparse
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime
+from itertools import takewhile
 from pathlib import Path
 
 import httpx
 import pandas as pd
+import yaml
 
 from stock_prediction.data.compare import compare_sources
 from stock_prediction.data.dnse_auth import DnseAuth, MissingCredentialsError
@@ -23,11 +25,14 @@ from stock_prediction.data.validate import InvalidPricesError, repair_ohlc, vali
 from stock_prediction.evaluation import score, walk_forward
 from stock_prediction.features import build_features
 from stock_prediction.listings import load_listings
-from stock_prediction.models import BASELINES
+from stock_prediction.models import load_models
 from stock_prediction.target import build_target
 from stock_prediction.universe import Universe
 
 logger = logging.getLogger(__name__)
+
+# The models with hyperparameters, which are the ones worth tuning and registering
+TUNABLE = ("ridge", "lightgbm")
 
 SOURCES: dict[str, Callable[[httpx.Client], PriceSource]] = {
     "dnse": lambda client: DnseSource(client, DnseAuth.load()),
@@ -103,12 +108,31 @@ def _training_data(features_dir: Path) -> tuple[pd.DataFrame, list[Path]]:
     return data, files
 
 
+def _write_params(path: Path, name: str, params: Mapping[str, float]) -> None:
+    """Replace one model's section, keeping the comment at the top and the order of sections."""
+    text = path.read_text(encoding="utf-8")
+    comment = "".join(takewhile(lambda line: line.startswith("#"), text.splitlines(keepends=True)))
+    sections = yaml.safe_load(text)
+    sections[name] = dict(params)
+    path.write_text(comment + yaml.safe_dump(sections, sort_keys=False), encoding="utf-8")
+
+
+def tune(args: argparse.Namespace) -> None:
+    from stock_prediction.tracking import version_tags
+    from stock_prediction.tuning import tune as search
+
+    data, files = _training_data(args.features_dir)
+    best = search(data, args.model, args.trials, version_tags(files))
+    _write_params(args.params, args.model, best)
+
+
 def evaluate(args: argparse.Namespace) -> None:
     # MLflow takes seconds to import, which the other commands should not pay for
     from stock_prediction.tracking import log_evaluation
 
     data, files = _training_data(args.features_dir)
-    predictions = walk_forward(data, BASELINES)
+    models = load_models(args.params)
+    predictions = walk_forward(data, models)
     write_atomically(predictions, args.output_dir / "predictions.parquet")
     logger.info(
         "evaluated %d folds, test sessions %s to %s",
@@ -130,15 +154,16 @@ def evaluate(args: argparse.Namespace) -> None:
         for model, scores in by_model.iterrows()
     }
     args.metrics.write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
-    log_evaluation(predictions, BASELINES, files)
+    log_evaluation(predictions, models, files)
 
 
 def train(args: argparse.Namespace) -> None:
     from stock_prediction.registry import MODEL_NAME, UncommittedCodeError, train_and_register
 
     data, files = _training_data(args.features_dir)
+    make_model = load_models(args.params)[args.model]
     try:
-        version = train_and_register(data, files, args.alpha)
+        version = train_and_register(data, files, args.model, make_model)
     except UncommittedCodeError as error:
         logger.error("%s", error)
         raise SystemExit(1) from None
@@ -198,15 +223,24 @@ def build_parser() -> argparse.ArgumentParser:
     command.add_argument("--output-dir", type=Path, default=Path("data/features"))
     command.set_defaults(run=features)
 
-    command = commands.add_parser("evaluate", help="walk-forward evaluation of the baselines")
+    command = commands.add_parser("tune", help="choose a model's hyperparameters")
+    command.add_argument("--model", choices=TUNABLE, default="lightgbm")
+    command.add_argument("--trials", type=int, default=50)
+    command.add_argument("--features-dir", type=Path, default=Path("data/features"))
+    command.add_argument("--params", type=Path, default=Path("params.yaml"))
+    command.set_defaults(run=tune)
+
+    command = commands.add_parser("evaluate", help="walk-forward evaluation of every model")
     command.add_argument("--features-dir", type=Path, default=Path("data/features"))
     command.add_argument("--output-dir", type=Path, default=Path("data/evaluation"))
     command.add_argument("--metrics", type=Path, default=Path("metrics.json"))
+    command.add_argument("--params", type=Path, default=Path("params.yaml"))
     command.set_defaults(run=evaluate)
 
-    command = commands.add_parser("train", help="train the model and register a new version")
+    command = commands.add_parser("train", help="train a model and register a new version")
     command.add_argument("--features-dir", type=Path, default=Path("data/features"))
-    command.add_argument("--alpha", type=float, default=1.0, help="strength of regularisation")
+    command.add_argument("--model", choices=TUNABLE, default="lightgbm")
+    command.add_argument("--params", type=Path, default=Path("params.yaml"))
     command.set_defaults(run=train)
 
     command = commands.add_parser("promote", help="choose the model version that predicts")

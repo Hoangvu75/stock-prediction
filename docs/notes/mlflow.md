@@ -54,17 +54,17 @@ MLFLOW_SERVER_ENABLE_JOB_EXECUTION=false uv run mlflow server --workers 1
 Đợi khoảng 20 giây, mở <http://localhost:5000> trên Windows:
 
 - Bấm **Model training** ở góc trên bên trái (mặc định đang là GenAI).
-- Vào **Experiments** → `evaluation`: có 3 run.
-- Bấm vào run `ridge`, xem Metrics, Parameters, Tags. Tab **Model metrics** có biểu đồ `fold_rank_ic` qua 16 vòng thi. Tab **Artifacts** có `folds.csv`.
+- Vào **Experiments** → `evaluation`: mỗi lần `evaluate` thêm 4 run, mỗi model một run.
+- Bấm vào run `ridge`, xem Metrics, Parameters, Tags. Tab **Model metrics** có biểu đồ `fold_rank_ic` qua 8 vòng thi. Tab **Artifacts** có `folds.csv`.
 
 **2. Đổi tham số rồi so sánh**
 
 Để server chạy, mở terminal thứ hai:
 
 ```sh
-sed -i 's/alpha: float = 1.0/alpha: float = 100000.0/' src/stock_prediction/models.py
+sed -i 's/alpha: .*/alpha: 1.0/' params.yaml
 uv run stock-prediction evaluate
-git restore src/stock_prediction/models.py
+git restore params.yaml
 ```
 
 Trên web, tick hai run `ridge` rồi bấm **Compare**.
@@ -78,8 +78,8 @@ Xong thì nhấn `Ctrl+C` để tắt server.
 <details>
 <summary>Đáp án</summary>
 
-- Bản `alpha = 100000`: 0,039 so với 0,034.
-- Bản mới có `git_dirty = true`: nó chạy bằng code đã sửa mà chưa commit, còn commit được ghi lại chứa `alpha = 1.0`. Checkout commit đó rồi chạy lại sẽ ra kết quả khác. Ở đây may mắn là `alpha` có trong Parameters, nhưng nếu sửa một dòng công thức thì không còn dấu vết. Vì vậy một model `git_dirty = true` không được phép lên production; quality gate ở Phase 3 sẽ chặn.
+- Bản cũ, với `alpha` do Optuna chọn: 0,018 so với 0,012.
+- Bản mới có `git_dirty = true`: nó chạy khi `params.yaml` đã sửa mà chưa commit, còn commit được ghi lại chứa `alpha` cũ. Checkout commit đó rồi chạy lại sẽ ra kết quả khác. Ở đây may mắn là `alpha` có trong Parameters, nhưng nếu sửa một dòng công thức thì không còn dấu vết. Vì vậy một model `git_dirty = true` không được phép lên production; quality gate ở Phase 3 sẽ chặn.
 - `features_md5` và `target_md5` của hai run giống nhau.
 
 </details>
@@ -107,23 +107,23 @@ train ──> version 2 <── alias champion <── predict
 
 | Lệnh | Làm gì |
 |---|---|
-| `uv run stock-prediction train --alpha 1` | Chấm điểm bằng walk-forward, train trên mọi dữ liệu trước 2026, đăng ký thành version mới |
+| `uv run stock-prediction train` | Chấm điểm bằng walk-forward, train trên mọi dữ liệu trước 2026, đăng ký thành version mới. Mặc định là LightGBM; thêm `--model ridge` để train Ridge |
 | `uv run stock-prediction promote --version 1` | Chuyển alias `champion` sang version 1 |
 | `uv run stock-prediction predict` | Dự đoán 5 phiên tới cho rổ VN30 bằng champion, ghi vào `data/predictions/` |
 
 Code: [registry.py](../../src/stock_prediction/registry.py). Có ba điểm đáng chú ý:
 
 - **`train` từ chối chạy khi code chưa commit.** Đây là bài học ở phần 1 biến thành luật.
-- **Tham số nằm ở dòng lệnh (`--alpha`)**, không phải sửa trong code. Nhờ vậy thử nhiều giá trị mà code vẫn sạch, và giá trị được ghi vào MLflow.
+- **Tham số nằm trong [params.yaml](../../params.yaml)**, do lệnh `tune` ghi ra ([optuna.md](optuna.md)) và được commit. Nhờ vậy từ commit của một version là biết đúng tham số của nó.
 - **Model đi kèm signature:** danh sách cột và kiểu dữ liệu nó cần. Dữ liệu thiếu cột hoặc sai kiểu sẽ bị từ chối thay vì cho ra dự đoán bậy.
 
 ## Tự thực hành
 
-Tạo hai version, dùng version 1:
+Tạo hai version. Mỗi lệnh in ra số version vừa tạo; dưới đây giả sử là 1 và 2:
 
 ```sh
-uv run stock-prediction train
-uv run stock-prediction train --alpha 100000
+uv run stock-prediction train --model ridge
+uv run stock-prediction train --model lightgbm
 uv run stock-prediction promote --version 1
 uv run stock-prediction predict
 ```
@@ -153,7 +153,7 @@ git restore src/stock_prediction/models.py
 <details>
 <summary>Đáp án</summary>
 
-1. Version 2 (`alpha` lớn) thận trọng hơn: các con số gần nhau hơn. Cột `model_version` cho biết version đã dự đoán, nên về sau luôn truy được dự đoán nào do model nào tạo ra.
+1. Version 1 (Ridge) cho mỗi mã một con số riêng. Version 2 (LightGBM) có nhiều mã trùng số, vì các mã rơi vào cùng những nhánh cây thì nhận cùng dự đoán. `predict` không cần biết version nào là loại model nào. Cột `model_version` cho biết version đã dự đoán, nên về sau luôn truy được dự đoán nào do model nào tạo ra.
 2. Không. Version 1 vẫn nằm nguyên trong registry, ta chỉ chuyển alias.
 3. Một file cho mỗi phiên, lần chạy sau ghi đè lần trước. Pipeline lỗi giữa chừng thì cứ chạy lại, không sinh ra dữ liệu trùng (idempotent).
 
