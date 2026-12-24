@@ -13,6 +13,13 @@ lightgbm:
 """
 
 
+@pytest.fixture(autouse=True)
+def no_mlflow_server(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without this, tests write their runs and models to the server that the shell points to."""
+    monkeypatch.delenv("MLFLOW_TRACKING_URI", raising=False)
+    monkeypatch.delenv("MLFLOW_REGISTRY_URI", raising=False)
+
+
 @pytest.fixture
 def params_file(tmp_path: Path) -> Path:
     """A params.yaml with few and small trees, so that the tests stay fast."""

@@ -1,6 +1,6 @@
 # MLflow
 
-Hai phần: **tracking** (ghi lại mọi lần chạy) và **model registry** (quản lý phiên bản model).
+Ba phần: **tracking** (ghi lại mọi lần chạy), **model registry** (quản lý phiên bản model) và **server dùng chung** trên cluster.
 
 # Phần 1: Tracking
 
@@ -26,7 +26,7 @@ stock-prediction evaluate ──> kho metadata: tham số, metric, tag     (loca
 trình duyệt ──> mlflow server ────────┘
 ```
 
-Ở local, hai kho này là file trong thư mục project và không commit lên Git. Ở Phase 2, chúng thành PostgreSQL và một bucket Cloudflare R2. Code không phải sửa, chỉ cần đặt biến `MLFLOW_TRACKING_URI` trỏ tới server.
+Ở local, hai kho này là file trong thư mục project và không commit lên Git. Trên cluster, chúng là PostgreSQL và một bucket Cloudflare R2, xem [phần 3](#phần-3-mlflow-server-dùng-chung).
 
 ## Dùng trong project này
 
@@ -43,6 +43,8 @@ Mỗi lần chạy `stock-prediction evaluate`, mỗi model thành một run tro
 **Vì sao tự tính MD5?** MLflow có sẵn mã nhận dạng dữ liệu, nhưng chỉ tính trên một phần số dòng. Sửa một giá trị ở dòng 15.000 thì mã đó không đổi. MD5 của cả file thì đổi, và DVC cũng nhận dạng file bằng MD5.
 
 ## Tự thực hành
+
+Nếu đã dùng server trên cluster ([phần 3](#phần-3-mlflow-server-dùng-chung)) thì bỏ qua lệnh `mlflow server`, và thay `localhost:5000` bằng `mlflow.localhost`.
 
 **1. Chạy và xem kết quả**
 
@@ -161,9 +163,95 @@ git restore src/stock_prediction/models.py
 
 **Ở production thì khác một chút.** Ở đây bạn tự gõ `promote`. Từ Phase 4, version đang chạy được ghi trong repo GitOps và đổi bằng pull request; alias chỉ phản ánh lại điều đó.
 
+# Phần 3: MLflow server dùng chung
+
+## Nó giải quyết vấn đề gì
+
+Đến hết Phase 1, MLflow chỉ là hai thứ nằm trong thư mục project: file `mlflow.db` và thư mục `mlruns/`. Giống một Git repo chưa có remote: chỉ thư mục đó thấy được.
+
+Sắp tới việc train chạy trong một pod (Phase 3), còn API dự đoán chạy trong một pod khác (Phase 4). Không pod nào đọc được file trên laptop của bạn. Vì vậy cần một server mà mọi nơi đều gọi tới.
+
+| | MLflow trong thư mục | MLflow trên cluster |
+|---|---|---|
+| Tham số, điểm số, registry | `mlflow.db` | PostgreSQL |
+| File model | `mlruns/` | Bucket R2 `stock-prediction-mlflow` |
+| Ai dùng được | Chỉ thư mục này | Mọi máy, mọi pod gọi được tới server |
+| Xem trên web | Tự chạy `mlflow server`, mở `localhost:5000` | Luôn chạy sẵn ở <http://mlflow.localhost> |
+| Các lệnh `train`, `promote`, `predict` | Như cũ | **Như cũ** |
+
+## Một model đi qua những đâu
+
+```
+train ────> MLflow server ──┬──> PostgreSQL: tham số, điểm số, "version 1 của vn30-return-5d"
+                            └──> R2: model.lgb (64 KB), folds.csv
+
+predict ──> MLflow server: "champion là version nào?" ──> version 1 ──> tải model.lgb từ R2 ──> dự đoán
+```
+
+- **Điểm số và file model nằm ở hai nơi** vì chúng khác loại. Điểm số là những con số nhỏ, cần tìm và so sánh nhanh, nên hợp với database. File model chỉ cần cất vào và lấy ra nguyên vẹn, nên hợp với object storage.
+- **Máy chạy `train` không cần key của R2.** Nó chỉ nói chuyện với server, server mới giữ key.
+- **Đừng lẫn với bucket của DVC.** `stock-prediction-dvc` chứa dữ liệu (đầu vào của việc train), `stock-prediction-mlflow` chứa model (đầu ra).
+
+## Bật lên
+
+Một biến môi trường quyết định MLflow ghi vào đâu. Đặt nó một lần cho mọi terminal:
+
+```sh
+echo 'export MLFLOW_TRACKING_URI=http://mlflow.localhost' >> ~/.bashrc
+source ~/.bashrc
+```
+
+Server mới bắt đầu trống: version lại đếm từ 1. Lịch sử cũ vẫn nằm trong `mlflow.db`; muốn xem lại thì bỏ biến đó cho riêng một lệnh, rồi mở <http://localhost:5000>:
+
+```sh
+env -u MLFLOW_TRACKING_URI MLFLOW_SERVER_ENABLE_JOB_EXECUTION=false uv run mlflow server --workers 1
+```
+
+## Tự thực hành
+
+**1. Đưa model lên server**
+
+```sh
+uv run stock-prediction train --model ridge
+uv run stock-prediction train --model lightgbm
+uv run stock-prediction promote --version 2
+uv run stock-prediction predict
+```
+
+Mở <http://mlflow.localhost/#/models/vn30-return-5d>. Rồi mở bucket `stock-prediction-mlflow` trên trang Cloudflare và tìm file `model.lgb`. Điểm `rank_ic` của model có nằm trong bucket không?
+
+**2. Hỏi champion từ một chỗ không có project**
+
+```sh
+cd /tmp
+uv run --project /mnt/d/Workspace/stock-prediction python -c "
+import mlflow
+print(mlflow.MlflowClient().get_model_version_by_alias('vn30-return-5d', 'champion').version)"
+cd -
+```
+
+Đây đúng là điều pod chạy API sẽ làm ở Phase 4. Vì sao cách này không dùng được với `mlflow.db`?
+
+**3. Xóa server**
+
+```sh
+kubectl --context kind-stock-prediction -n mlflow delete pod -l app.kubernetes.io/name=mlflow
+```
+
+Đợi pod mới chạy rồi tải lại trang. Các run và version có còn không? Vì sao?
+
+<details>
+<summary>Đáp án</summary>
+
+1. Không. Bucket chỉ có file: `model.lgb`, `MLmodel` (danh sách cột đầu vào), `folds.csv`... Điểm số nằm trong PostgreSQL, bạn thấy chúng trên trang của run.
+2. Lệnh in ra `2`. Không có server thì MLflow đi tìm `mlflow.db` ở thư mục hiện tại, tức là `/tmp`, nơi không có model nào.
+3. Còn đủ. Server không giữ gì trong pod: điểm số ở PostgreSQL, file ở R2. Nhờ vậy nâng cấp hay restart server không làm mất model.
+
+</details>
+
 # Lưu ý khi vận hành
 
-- **RAM:** MLflow 3.19 mặc định chạy thêm nhiều tiến trình nền cho các tính năng LLM, tổng khoảng 2,6GB. Đặt `MLFLOW_SERVER_ENABLE_JOB_EXECUTION=false` thì còn khoảng 0,5GB. Nhớ dùng khi deploy ở Phase 2.
+- **RAM:** MLflow 3.19 mặc định chạy thêm nhiều tiến trình nền cho các tính năng LLM, tổng khoảng 2,6GB. Đặt `MLFLOW_SERVER_ENABLE_JOB_EXECUTION=false` thì còn khoảng 0,5GB. Server trên cluster đã đặt sẵn.
 - **Telemetry:** MLflow mặc định gửi thống kê sử dụng về nhà phát triển. Đặt `MLFLOW_DISABLE_TELEMETRY=true` để tắt.
 - **File model** nằm trong `mlruns/` của thư mục hiện tại, kể cả khi `MLFLOW_TRACKING_URI` trỏ tới một file SQLite ở chỗ khác. Đi qua server thì không bị như vậy, vì server giữ cả hai kho.
 - **Phiên bản:** khi cài, `uv` từng âm thầm chọn MLflow 1.26.1 của năm 2022. MLflow mới cần `pyarrow < 27` trong khi project ghi `pyarrow >= 27`, nên `uv` lùi về bản cũ không ghi giới hạn này. Luôn xem lại phiên bản được chọn sau khi `uv add`.
