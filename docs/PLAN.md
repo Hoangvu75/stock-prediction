@@ -95,7 +95,7 @@ Phiên bản được kiểm tra ngày 2026-12-23; khi cài sẽ pin version c�
 | Object storage | SeaweedFS | Repo MinIO đã archived |
 | Database | PostgreSQL qua CloudNativePG | Một operator lo cả MLflow, log dự đoán và pgvector |
 | Kiểm tra dữ liệu | Pandera | Gọn hơn Great Expectations, viết như code test |
-| Version dữ liệu | DVC, remote là SeaweedFS | Nhiều doanh nghiệp yêu cầu; giá điều chỉnh đổi ngược về quá khứ nên thực sự cần. Cách dùng ở mục dưới |
+| Version dữ liệu | DVC, remote đang chọn (mục 9) | Nhiều doanh nghiệp yêu cầu; giá điều chỉnh đổi ngược về quá khứ nên thực sự cần. Cách dùng ở mục dưới |
 | Điều phối | Argo Workflows | Native K8s, cùng hệ với Argo CD |
 | Experiment, registry | MLflow 3 | Đang học trong khóa KodeKloud |
 | Tune | Optuna | Đủ cho LightGBM trên một máy |
@@ -187,8 +187,9 @@ Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính,
 - MLflow local: mỗi lần đánh giá được ghi lại kèm tham số, điểm, commit và hash dữ liệu. ✅ Ghi chú: [notes/mlflow.md](notes/mlflow.md).
 - MLflow model registry: `train` đăng ký version, `promote` chuyển alias `champion`, `predict` dùng champion. Code chưa commit thì không được đăng ký. ✅ Ghi chú: phần 2 của [notes/mlflow.md](notes/mlflow.md).
 - LightGBM + Optuna, backtest có tính phí.
-- DVC: `dvc.yaml` cho pipeline, remote tạm là một thư mục trên ổ D.
-- **Xong khi:** `dvc repro` chạy hết từ ingest đến evaluate; checkout lại version dữ liệu cũ thì ra đúng metric cũ; có bảng so sánh LightGBM với ba baseline, kể cả khi LightGBM thua.
+- DVC: `dvc repro` chạy validate → features → evaluate; dữ liệu gốc được chụp lại bằng `dvc add`. ✅ Ghi chú: [notes/dvc.md](notes/dvc.md).
+- DVC remote: một bucket S3 (nơi đặt đang chọn, xem mục 9).
+- **Xong khi:** `dvc repro` chạy hết từ validate đến evaluate (`ingest` nằm ngoài vì mỗi ngày tải ra một kết quả khác); checkout lại version dữ liệu cũ thì ra đúng metric cũ; có bảng so sánh LightGBM với ba baseline, kể cả khi LightGBM thua.
 - **Học:** time-series CV, leakage, experiment tracking.
 
 ### Phase 2: Platform bằng GitOps
@@ -197,7 +198,7 @@ Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính,
 - Phần còn lại đi qua Git, theo sync wave: cert-manager, Vault + VSO, CloudNativePG, SeaweedFS, MLflow, kube-prometheus-stack, metrics-server.
 - Cilium Gateway chạy chế độ `hostNetwork`, map port ra Windows qua `extraPortMappings` của kind. Dùng chung một Gateway, vì ở chế độ này mỗi Gateway chiếm một port.
 - Vault chạy 1 replica, lưu bằng Raft. Script lo việc init, unseal và nạp secret ban đầu; unseal key và root token để ngoài Git.
-- Chuyển DVC remote sang SeaweedFS.
+- Credential của DVC remote lấy từ Vault.
 - **Xong khi:** xóa cluster rồi dựng lại bằng một script + Argo CD; MLflow lưu được artifact vào SeaweedFS; không có secret nào trong Git.
 - **Lưu ý:** Vault bị khóa (sealed) mỗi lần pod restart, tức là mỗi lần bật lại máy phải chạy script unseal. Production thường dùng auto-unseal qua KMS của cloud.
 
@@ -273,6 +274,7 @@ Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính,
 - [x] Thị trường: VN30 (2026-12-23).
 - [x] Dùng DVC, Cilium (CNI + Gateway), HashiCorp Vault (2026-12-23).
 - [x] Repo GitHub để public (2026-12-23).
+- [ ] DVC remote: AWS S3, Cloudflare R2 hay SeaweedFS tự chạy. Nên nằm ngoài cluster kind, vì cluster sẽ bị xóa và dựng lại nhiều lần, còn dữ liệu thì phải giữ.
 
 ## 10. Nhật ký
 
@@ -286,3 +288,4 @@ Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính,
 - 2026-12-23: Phase 1, phần 4. Lệnh `evaluate`. Không baseline nào có sai số thấp hơn "giá đứng yên"; Ridge có Rank IC 0,034, là mốc cho LightGBM.
 - 2026-12-23: Phase 1, phần 5. Ghi mọi lần đánh giá vào MLflow. MLflow server mặc định tốn khoảng 2,6GB RAM; đặt `MLFLOW_SERVER_ENABLE_JOB_EXECUTION=false` thì còn 0,5GB, nhớ dùng ở Phase 2.
 - 2026-12-24: Phase 1, phần 6. Model registry với ba lệnh `train`, `promote`, `predict`. Tạm dùng Ridge làm model đầu tiên; LightGBM sẽ thay sau.
+- 2026-12-24: Phase 1, phần 7. Pipeline bằng DVC. Quay về dữ liệu cũ thì ra đúng hash và điểm cũ. Đã thử push/pull với SeaweedFS chạy bằng Docker; chưa chọn nơi đặt remote chính thức.

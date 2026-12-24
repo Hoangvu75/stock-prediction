@@ -30,7 +30,7 @@ trình duyệt ──> mlflow server ────────┘
 
 ## Dùng trong project này
 
-Mỗi lần chạy `stock-prediction evaluate`, mỗi model thành một run trong experiment `walk-forward`. Code: [tracking.py](../../src/stock_prediction/tracking.py).
+Mỗi lần chạy `stock-prediction evaluate`, mỗi model thành một run trong experiment `evaluation`. Code: [tracking.py](../../src/stock_prediction/tracking.py).
 
 | Ghi lại | Để trả lời câu hỏi |
 |---|---|
@@ -54,7 +54,7 @@ MLFLOW_SERVER_ENABLE_JOB_EXECUTION=false uv run mlflow server --workers 1
 Đợi khoảng 20 giây, mở <http://localhost:5000> trên Windows:
 
 - Bấm **Model training** ở góc trên bên trái (mặc định đang là GenAI).
-- Vào **Experiments** → `walk-forward`: có 3 run.
+- Vào **Experiments** → `evaluation`: có 3 run.
 - Bấm vào run `ridge`, xem Metrics, Parameters, Tags. Tab **Model metrics** có biểu đồ `fold_rank_ic` qua 16 vòng thi. Tab **Artifacts** có `folds.csv`.
 
 **2. Đổi tham số rồi so sánh**
@@ -107,9 +107,9 @@ train ──> version 2 <── alias champion <── predict
 
 | Lệnh | Làm gì |
 |---|---|
-| `stock-prediction train --alpha 1` | Chấm điểm bằng walk-forward, train trên mọi dữ liệu trước 2026, đăng ký thành version mới |
-| `stock-prediction promote --version 1` | Chuyển alias `champion` sang version 1 |
-| `stock-prediction predict` | Dự đoán 5 phiên tới cho rổ VN30 bằng champion, ghi vào `data/predictions/` |
+| `uv run stock-prediction train --alpha 1` | Chấm điểm bằng walk-forward, train trên mọi dữ liệu trước 2026, đăng ký thành version mới |
+| `uv run stock-prediction promote --version 1` | Chuyển alias `champion` sang version 1 |
+| `uv run stock-prediction predict` | Dự đoán 5 phiên tới cho rổ VN30 bằng champion, ghi vào `data/predictions/` |
 
 Code: [registry.py](../../src/stock_prediction/registry.py). Có ba điểm đáng chú ý:
 

@@ -45,6 +45,7 @@ uv run stock-prediction compare
 uv run stock-prediction validate                # writes data/validated/, or fails with a report
 uv run stock-prediction features                # writes features and the target to data/features/
 uv run stock-prediction evaluate                # walk-forward scores of the baselines, recorded in MLflow
+uv run dvc repro                                # the three steps above, skipping what has not changed
 uv run stock-prediction train                   # registers a new model version; needs a clean Git tree
 uv run stock-prediction promote --version 1     # makes it the champion, also used to roll back
 uv run stock-prediction predict                 # 5-session forecasts by the champion
@@ -57,7 +58,8 @@ background workers that this project does not need, which saves about 2 GB of me
 MLFLOW_SERVER_ENABLE_JOB_EXECUTION=false uv run mlflow server --workers 1
 ```
 
-Everything under `data/` stays on your machine and is never committed. Yahoo data is for personal use only.
+Prices are never committed. Git only holds their hashes (`*.dvc` and `dvc.lock`), and there is no shared DVC remote yet,
+so a fresh clone starts with `ingest` and gets the latest prices. Yahoo data is for personal use only.
 
 ## Repositories
 

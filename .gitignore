@@ -10,15 +10,17 @@ dist/
 coverage.xml
 
 # Data and models: versioned with DVC, never committed to Git
-/data/*
-!/data/*.dvc
-!/data/.gitignore
+/data/**
+!/data/**/
+!/data/**/*.dvc
+!/data/**/.gitignore
 /models/
 /mlruns/
 /mlartifacts/
 mlflow.db
 
 # Secrets and local config
+/.tmp/
 .env
 .env.*
 !.env.example

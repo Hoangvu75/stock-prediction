@@ -1,0 +1,15 @@
+{
+  "zero": {
+    "mae": 0.035083
+  },
+  "historical_mean": {
+    "mae": 0.035488,
+    "direction": 0.518641,
+    "rank_ic": 0.022143
+  },
+  "ridge": {
+    "mae": 0.03549,
+    "direction": 0.517019,
+    "rank_ic": 0.033584
+  }
+}
