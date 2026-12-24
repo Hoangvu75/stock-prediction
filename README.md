@@ -34,7 +34,8 @@ automated training, canary releases, monitoring and retraining.
 
 ## Run it locally
 
-Requires [uv](https://docs.astral.sh/uv/).
+Requires [uv](https://docs.astral.sh/uv/). Downloading prices also needs an API key from a [DNSE](https://www.dnse.com.vn/)
+account: set `DNSE_API_KEY` and `DNSE_API_SECRET`, or store them in `~/.config/stock-prediction/dnse.env`.
 
 ```sh
 uv sync

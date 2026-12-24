@@ -9,6 +9,8 @@ import pandas as pd
 import pytest
 
 from stock_prediction import cli
+from stock_prediction.data.dnse_auth import MissingCredentialsError
+from stock_prediction.data.sources import PriceSource
 from stock_prediction.evaluation import HOLDOUT_START
 from stock_prediction.features import FEATURES
 from stock_prediction.models import BASELINES
@@ -72,6 +74,22 @@ def test_ingest_defaults_end_to_latest_complete_day(
     run_ingest(tmp_path, monkeypatch)
 
     assert set(requested_ends) == {date(2026, 2, 3)}
+
+
+def test_ingest_without_a_key_exits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def no_key(client: httpx.Client) -> PriceSource:
+        raise MissingCredentialsError("no key")
+
+    monkeypatch.setattr("sys.argv", ["prog", "ingest", "--raw-dir", str(tmp_path)])
+    monkeypatch.setitem(cli.SOURCES, "dnse", no_key)
+
+    with pytest.raises(SystemExit, match="1"):
+        cli.main()
+
+    assert "no key" in caplog.text
+    assert not list(tmp_path.iterdir())
 
 
 def test_compare_prints_a_row_per_symbol(

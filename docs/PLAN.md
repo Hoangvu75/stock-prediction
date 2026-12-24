@@ -43,8 +43,8 @@ Trọng tâm là học MLOps. Model đơn giản, hệ thống quanh nó phải 
 | Lịch sử trước khi lên HOSE | Có (MCH từ 2017) | Không (MCH từ 12/2025) |
 
 - **Nguồn chính: DNSE. Yahoo chỉ để đối chiếu**, không dùng để train.
-- **Đang dùng API biểu đồ của website DNSE:** không cần key, nhưng không có tài liệu chính thức nên có thể đổi bất cứ lúc nào. Điều khoản của DNSE không nhắc đến việc dùng dữ liệu này. Ta chỉ gọi khoảng 33 request mỗi lần chạy, cho mục đích cá nhân, và không phân phối lại dữ liệu.
-- **Đích đến là DNSE OpenAPI** (`GET /price/ohlc`), bản chính thức có hạn mức công bố theo từng endpoint. Cần tài khoản chứng khoán DNSE để lấy API key.
+- **Lấy giá qua DNSE OpenAPI** (`GET /price/ohlc`), bản chính thức, cần key của tài khoản DNSE. Mỗi lần chạy chỉ gọi 33 request, còn hạn mức là 100.000 request mỗi ngày.
+- Trước 24/12/2026 dùng API biểu đồ của website DNSE, không có tài liệu. So toàn bộ 78.296 dòng của 33 mã, hai API khớp 100%, nên đổi nguồn mà dữ liệu không đổi.
 - Không dùng `vnstock`: từ thế hệ 5 mã nguồn không còn công khai, bản trước thế hệ 6 đã ngừng hoạt động ngày 10/11/2026, và nó không tự cung cấp dữ liệu.
 
 **Lỗi có thật trong dữ liệu DNSE, đã xử lý hoặc cần lưu ý:**
@@ -217,7 +217,7 @@ Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính,
 - WorkflowTemplate + CronWorkflow: luồng hằng ngày (ingest, predict) và hằng tuần (train). Đặt timezone `Asia/Ho_Chi_Minh`, tự bỏ qua ngày nghỉ.
 - Giá và feature hằng ngày ghi vào một bucket R2 riêng.
 - Bước train đóng băng dữ liệu bằng DVC và đẩy Git tag.
-- So phiên mới nhất với một lịch giao dịch độc lập. Lệnh `validate` không thấy được trường hợp mọi mã cùng thiếu một phiên.
+- So phiên mới nhất với một lịch giao dịch độc lập. DNSE có sẵn `GET /market/working-dates`, trả về các phiên từ hôm nay đến một năm tới. Lệnh `validate` không thấy được trường hợp mọi mã cùng thiếu một phiên.
 - Quality gate: tốt hơn baseline, không tệ hơn champion, đúng schema, đạt ngưỡng latency.
 - **Xong khi:** pipeline tự chạy theo lịch, backfill được một ngày bất kỳ, model kém bị gate chặn.
 
@@ -273,7 +273,7 @@ Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính,
 | Rủi ro | Cách xử lý |
 |---|---|
 | Nguồn giá miễn phí bị chặn hoặc đổi API | Interface `PriceSource`, lưu snapshot raw, có bộ dữ liệu nhỏ cố định cho CI |
-| Điều khoản dữ liệu | Yahoo chỉ dành cho mục đích cá nhân. Điều khoản DNSE không nhắc đến API biểu đồ; nên chuyển sang OpenAPI chính thức trước khi chạy theo lịch. Không commit dữ liệu giá lên repo public |
+| Điều khoản dữ liệu | Yahoo chỉ dành cho mục đích cá nhân. Giá lấy từ API chính thức của DNSE, bằng key cá nhân. Không commit dữ liệu giá lên repo public |
 | Quên unseal Vault sau khi bật máy | Script unseal, cảnh báo khi Vault sealed |
 | Model không thắng baseline | Bình thường. Baseline được làm champion đầu tiên, pipeline vẫn chạy đủ |
 | Hết RAM | Cài theo phase, đặt request/limit, đo sau mỗi phase |
@@ -303,3 +303,4 @@ Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính,
 - 2026-12-24: chọn Cloudflare R2 làm DVC remote, tạo repo `stock-prediction-terraform`. Terraform không tạo API token, để không phải cấp cho nó quyền tạo token và để secret không nằm trong state.
 - 2026-12-24: DVC remote chạy trên Cloudflare R2. Clone mới, không có cache, `dvc pull` lấy về đủ dữ liệu và đúng hash.
 - 2026-12-24: dùng Cloudflare R2 làm object storage cho cả project, bỏ SeaweedFS khỏi kế hoạch.
+- 2026-12-24: chuyển sang DNSE OpenAPI chính thức. DNSE chỉ nhận mỗi chữ ký một lần, nên khi thử lại phải ký lại.

@@ -53,7 +53,7 @@ data/raw                                          version mới   alias     data
 
 | Lệnh | Làm gì | Kết quả nằm ở |
 |---|---|---|
-| `uv run stock-prediction ingest` | Tải giá từ DNSE, từ 2016 đến phiên gần nhất | `data/raw/prices_dnse.parquet` |
+| `uv run stock-prediction ingest` | Tải giá từ API chính thức của DNSE, từ 2016 đến phiên gần nhất. Tự đọc key trong `~/.config/stock-prediction/dnse.env` | `data/raw/prices_dnse.parquet` |
 | `uv run stock-prediction ingest --source yahoo` | Tải giá từ Yahoo, chỉ để đối chiếu | `data/raw/prices_yahoo.parquet` |
 | `uv run stock-prediction compare` | Đếm chỗ lệch nhau giữa hai nguồn | In ra màn hình |
 | `uv run stock-prediction validate` | Sửa lỗi nhỏ về giá cao/thấp, rồi kiểm tra bằng Pandera. Dữ liệu sai thì báo lỗi và dừng | `data/validated/prices.parquet` |
@@ -179,6 +179,8 @@ Nếu pull request đó có dữ liệu mới do người khác tạo thì dùng
 | Thông báo | Nghĩa là gì | Cách xử lý |
 |---|---|---|
 | `stock-prediction: command not found` | Thiếu `uv run` | Thêm `uv run` ở đầu |
+| `DNSE_API_KEY and DNSE_API_SECRET must be set...` | Không tìm thấy key DNSE | Kiểm tra file `~/.config/stock-prediction/dnse.env` |
+| `API key not found in storage` | DNSE không nhận ra key | Lấy lại key trên trang DNSE, sửa trong file trên |
 | `the code has uncommitted changes...` | `train` từ chối vì code chưa commit | `git status`, rồi commit hoặc `git restore` |
 | `Experiment with name '...' does not exist. Creating a new experiment.` | Không phải lỗi, chỉ là lần chạy đầu | Bỏ qua |
 | `didn't change, skipping` | Đầu vào không đổi nên DVC bỏ qua bước đó | Bỏ qua |
