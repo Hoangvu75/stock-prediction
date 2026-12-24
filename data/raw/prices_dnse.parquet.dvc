@@ -1,6 +1,6 @@
 outs:
-- md5: 53c3d7e7f508d99f6a283cfc04cc1b2a
-  size: 1322562
+- md5: 19d3d3a7aceb53f472facc60f9af825e
+  size: 1306444
   isexec: true
   hash: md5
   path: prices_dnse.parquet
