@@ -1,6 +1,6 @@
 # Stock Prediction MLOps: kế hoạch
 
-Cập nhật: 2026-12-23. Trạng thái: **Phase 0 xong, đang làm Phase 1**.
+Cập nhật: 2026-12-24. Trạng thái: **Phase 1 xong, đang làm Phase 2**.
 
 ## 1. Mục tiêu
 
@@ -203,7 +203,7 @@ Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính,
 
 ### Phase 2: Platform bằng GitOps
 
-- Script bootstrap: kind (tắt CNI mặc định và kube-proxy) → Gateway API CRD → Cilium → Argo CD. Cilium phải có trước vì không có CNI thì pod Argo CD không chạy được; sau đó Argo CD nhận quản lý luôn Cilium.
+- Script bootstrap: kind (tắt CNI mặc định và kube-proxy) → Gateway API CRD → Cilium → Argo CD. Cilium phải có trước vì không có CNI thì pod Argo CD không chạy được; sau đó Argo CD nhận quản lý luôn Cilium. ✅
 - Phần còn lại đi qua Git, theo sync wave: cert-manager, Vault + VSO, CloudNativePG, MLflow, kube-prometheus-stack, metrics-server.
 - Cilium Gateway chạy chế độ `hostNetwork`, map port ra Windows qua `extraPortMappings` của kind. Dùng chung một Gateway, vì ở chế độ này mỗi Gateway chiếm một port.
 - Vault chạy 1 replica, lưu bằng Raft. Script lo việc init, unseal và nạp secret ban đầu; unseal key và root token để ngoài Git.
@@ -307,3 +307,4 @@ Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính,
 - 2026-12-24: chuyển sang DNSE OpenAPI chính thức. DNSE chỉ nhận mỗi chữ ký một lần, nên khi thử lại phải ký lại.
 - 2026-12-24: Phase 1, phần 8. LightGBM và Optuna. Chia lịch sử thành ba: dò tham số 2018–2021, so model 2022–2025, holdout từ 2026. Rank IC của LightGBM là 0,042, Ridge 0,018; sai số của cả hai vẫn không thấp hơn "giá đứng yên". Sửa cách chấm Rank IC: ngày đoán mọi mã giống nhau tính 0 điểm, vì Optuna từng lợi dụng chỗ này.
 - 2026-12-24: Phase 1, phần 9, và hết Phase 1. Backtest 2022–2025: LightGBM lãi 28,6%/năm sau phí, mua đều cả rổ 11,3%, nhưng phần lớn đến từ năm 2025 và danh sách mã bị survivorship bias. Kiểm tra một lần trên 2026: Rank IC −0,005, lỗ 15,2%/năm so với 12,2%. Đi tiếp với model này, vì mục tiêu là hệ thống quanh nó.
+- 2026-12-24: Phase 2, phần 1. Dựng cluster bằng một lệnh `./bootstrap/up.sh` trong repo gitops: kind, Gateway API, Cilium, Argo CD, rồi Argo CD quản lý lại tất cả. Xóa cluster rồi dựng lại mất khoảng 3 phút, tốn 1,4–2,1GB RAM.
