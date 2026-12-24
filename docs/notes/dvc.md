@@ -49,6 +49,8 @@ ingest ──> data/raw/prices_dnse.parquet         dvc add: ghi hash vào file 
 | `uv run dvc add <file>` | Chụp lại phiên bản hiện tại của một file dữ liệu |
 | `uv run dvc checkout` | Đưa dữ liệu về đúng phiên bản mà Git đang trỏ tới, lấy từ cache |
 | `uv run dvc push`, `uv run dvc pull` | Gửi lên và lấy về từ remote |
+| `uv run dvc dag` | Vẽ sơ đồ pipeline. Màn hình đứng lại thì nhấn `q` để thoát |
+| `uv run dvc list . data -R --dvc-only` | DVC đang quản những file nào? |
 
 Quy trình khi train trên dữ liệu mới:
 

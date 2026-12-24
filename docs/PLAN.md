@@ -166,7 +166,7 @@ Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính,
 1. **Khái niệm:** nó giải quyết vấn đề gì, không có nó thì sao.
 2. **Thử riêng:** ví dụ nhỏ, tách khỏi project.
 3. **Áp dụng** vào project.
-4. **Cố tình làm hỏng rồi sửa,** sau đó ghi lại ở `docs/notes/<công-cụ>.md`. Lệnh mới thì thêm vào [notes/commands.md](notes/commands.md).
+4. **Cố tình làm hỏng rồi sửa,** sau đó ghi lại ở `docs/notes/<công-cụ>.md`. Thao tác làm hằng ngày thì thêm vào [notes/commands.md](notes/commands.md).
 
 | Công cụ | Phase | Hiểu nhanh | Bài làm hỏng |
 |---|---|---|---|

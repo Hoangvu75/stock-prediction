@@ -1,187 +1,243 @@
-# Sổ tay lệnh
+# Sổ tay thao tác hằng ngày
 
-Mọi lệnh đã học, xếp theo lộ trình. Tất cả chạy trong WSL, tại thư mục gốc của project:
+Những việc một MLOps engineer làm thường xuyên với project này, xếp theo tình huống. Đọc hết một lần, sau đó luyện ở phần [Tự thực hành](#tự-thực-hành).
 
-```sh
-cd /mnt/d/Workspace/stock-prediction
-```
+Tất cả chạy trong WSL, tại `/mnt/d/Workspace/stock-prediction`. Lệnh của project luôn bắt đầu bằng `uv run`. Quên tham số thì thêm `--help`.
 
-Hai điều cần nhớ:
+## Bảng nhớ nhanh
 
-- **Lệnh của project luôn bắt đầu bằng `uv run`.** Nó chạy chương trình trong môi trường riêng của project. Thiếu nó sẽ gặp `command not found`.
-- **Quên tham số thì thêm `--help`**, ví dụ `uv run stock-prediction train --help`.
-
-## Tra nhanh
-
-| Tôi muốn... | Lệnh |
+| Tình huống | Lệnh chính |
 |---|---|
-| Lấy giá mới nhất | `uv run stock-prediction ingest` |
-| Chạy lại toàn bộ pipeline | `uv run dvc repro` |
-| Xem điểm thay đổi thế nào | `uv run dvc metrics diff` |
-| Train và đăng ký một version | `uv run stock-prediction train` |
-| Chọn version để dùng, hoặc rollback | `uv run stock-prediction promote --version N` |
-| Dự đoán 5 phiên tới | `uv run stock-prediction predict` |
-| Mở giao diện MLflow | `MLFLOW_SERVER_ENABLE_JOB_EXECUTION=false uv run mlflow server --workers 1` |
-| Lấy lại file dữ liệu lỡ xóa | `uv run dvc checkout` |
-| Lưu dữ liệu lên R2, hoặc lấy về | `uv run dvc push`, `uv run dvc pull` |
-| Bỏ những gì vừa sửa thử | `git restore <file>` |
+| [1. Đầu ngày](#1-đầu-ngày-mọi-thứ-có-ổn-không) | `git pull` → `dvc pull` → `dvc status` |
+| [2. Có giá mới](#2-có-giá-mới) | `ingest` → `dvc add` → `dvc repro` → `git commit` → `dvc push` |
+| [3. Ra model mới](#3-ra-model-mới) | `train` → so sánh trên MLflow → `promote` → `predict` |
+| [4. Model mới tệ](#4-model-mới-tệ-quay-về-bản-cũ) | `promote --version <bản cũ>` |
+| [5. Pipeline báo lỗi](#5-pipeline-báo-lỗi) | đọc lỗi → `git restore` → `dvc checkout` |
+| [6. Thử một ý tưởng](#6-thử-một-ý-tưởng) | nhánh mới → sửa → `dvc repro` → `dvc metrics diff` |
+| [7. Model này từ đâu ra?](#7-model-này-từ-đâu-ra) | MLflow → commit → `git switch --detach` → `dvc pull` |
 
-## Các bước nối với nhau thế nào
+Từ Phase 3, Argo Workflows tự chạy việc 2 và phần `train` của việc 3. Phần còn lại vẫn là của bạn: quyết định dùng model nào, xử lý khi hỏng, và thử cải tiến.
 
-```
-ingest ──> validate ──> features ──> evaluate        train ──> promote ──> predict
-  │        └────────── dvc repro ─────────┘            │          │           │
-  v                                                    v          v           v
-data/raw                                          version mới   alias     data/predictions
-(chụp lại bằng dvc add)                           trong MLflow  champion
-```
-
-## 1. Môi trường và chất lượng code (Phase 0)
-
-| Lệnh | Làm gì | Khi nào dùng |
-|---|---|---|
-| `uv sync` | Cài đúng các thư viện ghi trong `uv.lock` | Sau khi clone. `uv run` cũng tự làm việc này |
-| `uv add <gói>` | Thêm thư viện. Thêm `--dev` nếu chỉ dùng lúc phát triển | Xem lại phiên bản được chọn sau khi chạy |
-| `uv run pre-commit install` | Tự kiểm tra code và quét secret trước mỗi commit | Một lần, sau khi clone |
-| `uv run pytest` | Chạy toàn bộ test | Trước khi mở pull request |
-| `uv run pytest -q --no-cov tests/test_features.py` | Chỉ chạy một file test, in gọn | Khi đang sửa đúng phần đó |
-| `uv run ruff check` | Tìm lỗi và code viết chưa tốt | CI cũng chạy |
-| `uv run ruff format` | Tự định dạng lại code | CI cũng kiểm tra |
-| `uv run mypy` | Kiểm tra kiểu dữ liệu | CI cũng chạy |
-
-## 2. Dữ liệu (Phase 1)
-
-| Lệnh | Làm gì | Kết quả nằm ở |
-|---|---|---|
-| `uv run stock-prediction ingest` | Tải giá từ API chính thức của DNSE, từ 2016 đến phiên gần nhất. Tự đọc key trong `~/.config/stock-prediction/dnse.env` | `data/raw/prices_dnse.parquet` |
-| `uv run stock-prediction ingest --source yahoo` | Tải giá từ Yahoo, chỉ để đối chiếu | `data/raw/prices_yahoo.parquet` |
-| `uv run stock-prediction compare` | Đếm chỗ lệch nhau giữa hai nguồn | In ra màn hình |
-| `uv run stock-prediction validate` | Sửa lỗi nhỏ về giá cao/thấp, rồi kiểm tra bằng Pandera. Dữ liệu sai thì báo lỗi và dừng | `data/validated/prices.parquet` |
-
-Muốn biết lệnh vừa chạy thành công hay không: `echo "exit code: $?"`. Số 0 là thành công. Pipeline cũng dựa vào số này để quyết định chạy tiếp hay dừng.
-
-Ghi chú chi tiết: [pandera.md](pandera.md).
-
-## 3. Feature và đánh giá (Phase 1)
-
-| Lệnh | Làm gì | Kết quả nằm ở |
-|---|---|---|
-| `uv run stock-prediction features` | Tính 18 feature và target | `data/features/` |
-| `uv run stock-prediction evaluate` | Chấm điểm các model qua 16 vòng thi | `metrics.json`, `data/evaluation/`, MLflow |
-
-Ghi chú chi tiết: [features-and-leakage.md](features-and-leakage.md), [evaluation.md](evaluation.md).
-
-## 4. MLflow (Phase 1)
-
-| Lệnh | Làm gì | Kết quả nằm ở |
-|---|---|---|
-| `uv run stock-prediction train` | Chấm điểm, train, rồi đăng ký thành version mới. Từ chối chạy nếu còn thay đổi chưa commit | MLflow registry |
-| `uv run stock-prediction train --alpha 100000` | Như trên, với tham số khác | MLflow registry |
-| `uv run stock-prediction promote --version 1` | Chuyển alias `champion` sang version 1. Rollback cũng là lệnh này | MLflow registry |
-| `uv run stock-prediction predict` | Dự đoán 5 phiên tới cho rổ VN30 bằng champion | `data/predictions/<ngày>.parquet` |
-
-Mở giao diện, đợi khoảng 20 giây rồi vào <http://localhost:5000>. Nhấn `Ctrl+C` để tắt.
+## 1. Đầu ngày: mọi thứ có ổn không?
 
 ```sh
+git pull                 # code mới nhất
+uv run dvc pull          # dữ liệu khớp với code đó
+git status               # có gì sửa dở chưa commit?
+uv run dvc status        # kết quả có khớp với code và dữ liệu hiện tại?
+uv run dvc status -c     # dữ liệu nào chưa đẩy lên R2?
+```
+
+Ổn nghĩa là thấy lần lượt: `working tree clean`, `Data and pipelines are up to date`, `Cache and remote 'storage' are in sync`.
+
+## 2. Có giá mới
+
+Chạy sau khi thị trường đóng cửa.
+
+```sh
+uv run stock-prediction ingest                    # tải giá từ DNSE
+uv run dvc add data/raw/prices_dnse.parquet       # chụp lại phiên bản dữ liệu này
+uv run dvc repro                                  # kiểm tra dữ liệu, tính feature, chấm điểm
+uv run dvc metrics diff                           # điểm có đổi không?
+git commit -am "data: cập nhật giá"
+git push                                          # đẩy hash lên GitHub
+uv run dvc push                                   # đẩy dữ liệu lên R2
+```
+
+- `nothing to commit` nghĩa là không có phiên giao dịch mới. Dừng ở đó.
+- `dvc metrics diff` thường **không in gì**, vì điểm chỉ tính trên các phiên trước 2026. Nếu điểm đổi thì giá trong quá khứ đã bị sửa, cần tìm hiểu lý do.
+- `git push` mà quên `dvc push` giống như deploy manifest trỏ tới image chưa push.
+
+## 3. Ra model mới
+
+```sh
+uv run stock-prediction train                     # train, đăng ký thành version mới
 MLFLOW_SERVER_ENABLE_JOB_EXECUTION=false uv run mlflow server --workers 1
 ```
 
-`evaluate` và `train` khác nhau: `evaluate` chỉ chấm điểm để so sánh, còn `train` tạo ra model dùng được.
+Đợi khoảng 20 giây rồi so sánh trên trình duyệt:
 
-Ghi chú chi tiết: [mlflow.md](mlflow.md).
+1. Mở <http://localhost:5000/#/models/vn30-return-5d>, xem version nào đang có nhãn `@champion`.
+2. Vào **Experiments** → `training`, tick run mới nhất và run của champion, bấm **Compare**.
 
-## 5. DVC (Phase 1)
+Chỉ promote khi:
 
-| Lệnh | Làm gì | Có thay đổi gì không |
-|---|---|---|
-| `uv run dvc status` | Có gì khác so với lần chạy gần nhất? | Không |
-| `uv run dvc dag` | Vẽ sơ đồ pipeline. Nếu màn hình đứng lại thì nhấn `q` để thoát | Không |
-| `uv run dvc metrics show` | Điểm hiện tại | Không |
-| `uv run dvc metrics diff` | Điểm thay đổi so với commit gần nhất | Không |
-| `uv run dvc list . data -R --dvc-only` | DVC đang quản những file nào | Không |
-| `uv run dvc repro` | Chạy lại validate, features, evaluate, bỏ qua bước không có gì đổi | Ghi lại dữ liệu, `dvc.lock`, `metrics.json` |
-| `uv run dvc add data/raw/prices_dnse.parquet` | Chụp lại phiên bản hiện tại của dữ liệu gốc | Ghi hash vào file `.dvc`, cất dữ liệu vào cache |
-| `uv run dvc checkout` | Đưa dữ liệu về đúng phiên bản Git đang trỏ tới | **Ghi đè** các file DVC quản trong `data/` |
-| `uv run dvc status -c` | Còn dữ liệu nào chưa có trên R2? | Không |
-| `uv run dvc push` | Gửi dữ liệu trong cache lên R2 | Thêm file trên R2 |
-| `uv run dvc pull` | Lấy dữ liệu từ R2 về cache, rồi làm như `checkout` | **Ghi đè** các file DVC quản trong `data/` |
-
-Ghi chú chi tiết: [dvc.md](dvc.md).
-
-## 6. Git, phần hay dùng cùng DVC
-
-| Lệnh | Làm gì |
-|---|---|
-| `git status` | Đang ở nhánh nào, có gì chưa commit |
-| `git diff` | Xem chính xác đã sửa gì |
-| `git restore <file>` | Bỏ thay đổi chưa commit của file. **Không lấy lại được** |
-| `git switch -c <nhánh>` | Tạo nhánh mới và chuyển sang |
-| `git switch main` | Về `main`. Nhớ chạy `uv run dvc checkout` ngay sau đó |
-| `git commit -am "..."` | Commit mọi file đã được Git theo dõi. File mới phải `git add` trước |
-| `git show --stat <nhánh>` | Commit cuối của nhánh gồm những file nào |
-| `git branch -D <nhánh>` | Xóa nhánh, kể cả khi chưa merge |
-| `git pull` | Lấy code mới về, sau khi merge pull request |
-
-## 7. Terraform, cho bucket R2
-
-Chạy ở thư mục `/mnt/d/Workspace/stock-prediction-terraform`. `tf.sh` nạp key rồi gọi `terraform` trong thư mục `cloudflare/`.
-
-| Lệnh | Làm gì | Có thay đổi gì không |
-|---|---|---|
-| `./tf.sh cloudflare init` | Tải provider, kết nối với state trên R2 | Không |
-| `./tf.sh cloudflare plan` | Cho xem sẽ thay đổi gì. `No changes` nghĩa là Cloudflare khớp với code | Không |
-| `./tf.sh cloudflare apply` | Thực hiện thay đổi, sau khi bạn gõ `yes` | **Thay đổi thật trên Cloudflare** |
-
-## Quy trình thường gặp
-
-**Train trên dữ liệu mới**
+- `rank_ic` cao hơn, và `mae` không tệ đi rõ rệt.
+- `features_md5` của hai bên giống nhau. Khác dữ liệu thì so điểm không công bằng.
 
 ```sh
-uv run stock-prediction ingest
-uv run dvc add data/raw/prices_dnse.parquet
-uv run dvc repro
-uv run dvc metrics diff
-git commit -am "data: cập nhật giá"
-uv run dvc push
-uv run stock-prediction train
-uv run stock-prediction promote --version N   # N là số version mà train vừa in ra
-uv run stock-prediction predict
+uv run stock-prediction promote --version N       # N là số version vừa tạo
+uv run stock-prediction predict                   # dự đoán 5 phiên tới bằng champion
 ```
 
-**Model mới tệ, quay về version cũ**
+`train` từ chối chạy khi còn thay đổi chưa commit, để model nào cũng truy được về đúng code.
+
+## 4. Model mới tệ, quay về bản cũ
 
 ```sh
 uv run stock-prediction promote --version 1
 uv run stock-prediction predict
 ```
 
-**Sửa thử model rồi trả lại như cũ**
+Không cần train lại. Lệnh in ra `champion: version 2 -> 1`, vài giây là xong. Hãy rollback trước, tìm nguyên nhân sau.
 
-```sh
-uv run dvc repro
-uv run dvc metrics diff
-git restore src metrics.json dvc.lock
-uv run dvc checkout
+## 5. Pipeline báo lỗi
+
+Ví dụ `dvc repro` dừng ở bước `validate`:
+
+```
+ERROR prices failed validation:
+close: greater_than(0): 1 of 78296 rows fail
+  ACB 2016-01-04
+ERROR: failed to reproduce 'validate'
 ```
 
-**Cập nhật máy sau khi merge pull request**
+Đọc từ dưới lên: **bước nào** lỗi, **luật nào** bị vi phạm, **mã và ngày nào**. Ở đây là giá đóng cửa của ACB ngày 4/1/2016 không lớn hơn 0.
+
+Quay về dữ liệu tốt gần nhất, theo đúng thứ tự này:
+
+```sh
+git restore data/raw/prices_dnse.parquet.dvc      # hash: trỏ lại về bản tốt
+uv run dvc checkout                               # dữ liệu: lấy đúng bản đó ra
+uv run dvc status
+```
+
+Phải có `git restore` vì `dvc repro` đã ghi hash của dữ liệu hỏng vào file `.dvc`. Chỉ chạy `dvc checkout` thì sẽ nhận lại đúng dữ liệu hỏng.
+
+Sau đó `ingest` lại. Nếu vẫn lỗi thì nguồn đang trả dữ liệu sai: giữ dữ liệu cũ, đừng nới luật kiểm tra cho qua.
+
+## 6. Thử một ý tưởng
+
+```sh
+git switch -c thu/ten-y-tuong
+# sửa code
+uv run dvc repro                                  # chỉ chạy lại bước bị ảnh hưởng
+uv run dvc metrics diff                           # điểm tốt lên hay xấu đi?
+```
+
+Giữ lại:
+
+```sh
+uv run pytest
+git commit -am "feat: mô tả thay đổi"
+uv run dvc push
+git push -u origin HEAD                           # rồi mở pull request trên GitHub
+```
+
+Bỏ đi:
+
+```sh
+git restore .                                     # bỏ mọi thay đổi chưa commit, không lấy lại được
+uv run dvc checkout
+git switch main
+git branch -D thu/ten-y-tuong
+```
+
+## 7. Model này từ đâu ra?
+
+Câu hỏi hay gặp khi một dự đoán trông lạ, hoặc khi có người kiểm tra.
+
+1. Trên MLflow, mở version đó và bấm vào **Source Run**.
+2. Ở dòng **Source** của run có mã commit, ví dụ `76cf62e`.
+3. Dựng lại đúng code và dữ liệu lúc đó:
+
+```sh
+git switch --detach 76cf62e
+uv run dvc pull
+uv run dvc status                                 # "up to date" là đã dựng lại đúng
+```
+
+Xem xong thì trở về:
 
 ```sh
 git switch main
-git pull
 uv run dvc checkout
 ```
 
-Nếu pull request đó có dữ liệu mới do người khác tạo thì dùng `dvc pull` thay cho `dvc checkout`.
+`git switch` chỉ đổi code. Dữ liệu chỉ đổi khi chạy `dvc pull` hoặc `dvc checkout`, nên hai lệnh luôn đi cùng nhau.
+
+## Tự thực hành
+
+Bắt đầu khi `git status` báo sạch. Đọc đề, tự gõ lệnh từ trí nhớ, bí mới mở đáp án. Bài 1 và 2 nên làm mỗi ngày có giao dịch; bài 3 đến 5 mỗi tuần một lần.
+
+**Bài 1. Một ngày bình thường.** Kiểm tra đầu ngày, lấy giá mới và lưu lại đầy đủ.
+Đạt khi: `git status` sạch và `dvc status -c` báo `in sync`.
+
+<details><summary>Đáp án</summary>
+
+Mục 1 rồi mục 2.
+
+</details>
+
+**Bài 2. Lên model mới rồi rollback.** Train, cho version mới làm champion, dự đoán, rồi quay về champion cũ.
+Đạt khi: trên MLflow, nhãn `@champion` nằm lại ở version cũ.
+
+<details><summary>Đáp án</summary>
+
+Mục 3 rồi mục 4.
+
+</details>
+
+**Bài 3. Dữ liệu hỏng.** Cố tình sửa một giá thành số âm:
+
+```sh
+uv run python -c "
+import pandas as pd
+p = 'data/raw/prices_dnse.parquet'
+d = pd.read_parquet(p); d.loc[0, 'close'] = -1; d.to_parquet(p)"
+uv run dvc repro
+```
+
+Tìm xem mã nào, ngày nào, sai luật gì. Sau đó khôi phục.
+Đạt khi: `git status` sạch và `dvc status` báo `up to date`.
+
+<details><summary>Đáp án</summary>
+
+ACB ngày 4/1/2016. Giá đóng cửa vi phạm luật lớn hơn 0, kéo theo giá thấp nhất cũng sai, và mức thay đổi của ngày hôm sau vượt biên độ. Khôi phục theo mục 5.
+
+</details>
+
+**Bài 4. Thử một ý tưởng.** Trên nhánh mới, đổi `alpha` của Ridge từ `1.0` thành `100000.0` trong `src/stock_prediction/models.py`. Điểm thay đổi thế nào? Những bước nào của pipeline được bỏ qua? Xong thì bỏ thay đổi.
+Đạt khi: bạn đang ở `main`, sạch, và nhánh thử đã xóa.
+
+<details><summary>Đáp án</summary>
+
+Mục 6, phần "Bỏ đi". `ridge.rank_ic` tăng từ 0,0336 lên 0,0390. `validate` và `features` được bỏ qua vì chúng không dùng `models.py`.
+
+</details>
+
+**Bài 5. Quay về quá khứ.** Dựng lại code và dữ liệu ở commit `76cf62e`. Lúc đó dữ liệu có đến ngày nào?
+
+```sh
+uv run python -c "
+import pandas as pd
+print(pd.read_parquet('data/raw/prices_dnse.parquet').date.max())"
+```
+
+Đạt khi: thấy đúng ngày, rồi trở về `main` với `dvc status` báo `up to date`.
+
+<details><summary>Đáp án</summary>
+
+Mục 7. Dữ liệu lúc đó đến ngày 23/12/2026.
+
+</details>
 
 ## Thông báo hay gặp
 
 | Thông báo | Nghĩa là gì | Cách xử lý |
 |---|---|---|
 | `stock-prediction: command not found` | Thiếu `uv run` | Thêm `uv run` ở đầu |
-| `DNSE_API_KEY and DNSE_API_SECRET must be set...` | Không tìm thấy key DNSE | Kiểm tra file `~/.config/stock-prediction/dnse.env` |
-| `API key not found in storage` | DNSE không nhận ra key | Lấy lại key trên trang DNSE, sửa trong file trên |
 | `the code has uncommitted changes...` | `train` từ chối vì code chưa commit | `git status`, rồi commit hoặc `git restore` |
-| `Experiment with name '...' does not exist. Creating a new experiment.` | Không phải lỗi, chỉ là lần chạy đầu | Bỏ qua |
-| `didn't change, skipping` | Đầu vào không đổi nên DVC bỏ qua bước đó | Bỏ qua |
-| `Unable to locate credentials` | DVC chưa biết key của R2 trên máy này | Làm phần "Remote trên Cloudflare R2" trong [dvc.md](dvc.md) |
+| `didn't change, skipping` | Đầu vào không đổi nên DVC bỏ qua bước đó | Không cần làm gì |
+| `DNSE_API_KEY and DNSE_API_SECRET must be set...` | Không tìm thấy key DNSE | Kiểm tra `~/.config/stock-prediction/dnse.env` |
+| `Unable to locate credentials` | DVC chưa có key của R2 | Xem phần R2 trong [dvc.md](dvc.md) |
+| `expected 'url' for dictionary value` | Đang ở commit cũ, trước khi project dùng R2. Model version 1 và 2 thuộc loại này | `git switch main` |
+
+## Những lệnh không nằm ở đây
+
+Chúng chỉ dùng một lần hoặc đã chạy tự động:
+
+- Cài đặt máy mới, đối chiếu giá với Yahoo: [README](../../README.md)
+- Kết nối DVC với R2 lần đầu: [dvc.md](dvc.md)
+- Terraform cho bucket R2: README của repo [stock-prediction-terraform](https://github.com/Hoangvu75/stock-prediction-terraform)
+- `ruff`, `mypy`: pre-commit và CI tự chạy
