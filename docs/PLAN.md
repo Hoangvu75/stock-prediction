@@ -194,7 +194,8 @@ Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính,
 - Ba baseline và walk-forward theo từng nửa năm, để dành 2026 làm holdout. ✅ Ghi chú: [notes/evaluation.md](notes/evaluation.md).
 - MLflow local: mỗi lần đánh giá được ghi lại kèm tham số, điểm, commit và hash dữ liệu. ✅ Ghi chú: [notes/mlflow.md](notes/mlflow.md).
 - MLflow model registry: `train` đăng ký version, `promote` chuyển alias `champion`, `predict` dùng champion. Code chưa commit thì không được đăng ký. ✅ Ghi chú: phần 2 của [notes/mlflow.md](notes/mlflow.md).
-- LightGBM + Optuna, backtest có tính phí.
+- LightGBM, tham số dò bằng Optuna trên 2018–2021, so với ba baseline trên 2022–2025. ✅ Ghi chú: [notes/optuna.md](notes/optuna.md).
+- Backtest có tính phí.
 - DVC: `dvc repro` chạy validate → features → evaluate; dữ liệu gốc được chụp lại bằng `dvc add`. ✅ Ghi chú: [notes/dvc.md](notes/dvc.md).
 - DVC remote: bucket Cloudflare R2, tạo bằng Terraform. ✅ Ghi chú: phần remote của [notes/dvc.md](notes/dvc.md).
 - **Xong khi:** `dvc repro` chạy hết từ validate đến evaluate (`ingest` nằm ngoài vì mỗi ngày tải ra một kết quả khác); checkout lại version dữ liệu cũ thì ra đúng metric cũ; có bảng so sánh LightGBM với ba baseline, kể cả khi LightGBM thua.
@@ -304,3 +305,4 @@ Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính,
 - 2026-12-24: DVC remote chạy trên Cloudflare R2. Clone mới, không có cache, `dvc pull` lấy về đủ dữ liệu và đúng hash.
 - 2026-12-24: dùng Cloudflare R2 làm object storage cho cả project, bỏ SeaweedFS khỏi kế hoạch.
 - 2026-12-24: chuyển sang DNSE OpenAPI chính thức. DNSE chỉ nhận mỗi chữ ký một lần, nên khi thử lại phải ký lại.
+- 2026-12-24: Phase 1, phần 8. LightGBM và Optuna. Chia lịch sử thành ba: dò tham số 2018–2021, so model 2022–2025, holdout từ 2026. Rank IC của LightGBM là 0,042, Ridge 0,018; sai số của cả hai vẫn không thấp hơn "giá đứng yên". Sửa cách chấm Rank IC: ngày đoán mọi mã giống nhau tính 0 điểm, vì Optuna từng lợi dụng chỗ này.

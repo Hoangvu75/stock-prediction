@@ -39,6 +39,9 @@ stages:
       - src/stock_prediction/target.py
       - src/stock_prediction/tracking.py
       - uv.lock
+    params:
+      - ridge
+      - lightgbm
     outs:
       - data/evaluation/predictions.parquet
     metrics:

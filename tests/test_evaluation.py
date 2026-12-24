@@ -1,5 +1,6 @@
 import itertools
 from collections.abc import Mapping
+from pathlib import Path
 
 import numpy as np
 import numpy.typing as npt
@@ -9,18 +10,20 @@ from scipy.stats import spearmanr
 
 from stock_prediction.evaluation import (
     FIRST_TEST,
+    FIRST_TUNING,
     HOLDOUT_START,
     score,
     walk_forward,
     walk_forward_folds,
 )
 from stock_prediction.features import FEATURES
-from stock_prediction.models import BASELINES
+from stock_prediction.models import load_models
 from stock_prediction.target import HORIZON
 
 SESSIONS = pd.bdate_range("2016-01-04", "2026-06-30")
 SYMBOLS = ["AAA", "BBB", "CCC", "DDD"]
-NAMES = [f"{year}H{half}" for year in range(2018, 2026) for half in (1, 2)]
+NAMES = [f"{year}H{half}" for year in range(2022, 2026) for half in (1, 2)]
+TUNING_NAMES = [f"{year}H{half}" for year in range(2018, 2022) for half in (1, 2)]
 
 
 def synthetic_data() -> pd.DataFrame:
@@ -38,7 +41,7 @@ def test_folds_are_calendar_half_years_with_a_gap_before_each_test_window() -> N
 
     assert [fold.name for fold in folds] == NAMES
     assert folds[0].test.equals(
-        SESSIONS[(SESSIONS >= FIRST_TEST) & (SESSIONS < pd.Timestamp("2018-07-01"))]
+        SESSIONS[(SESSIONS >= FIRST_TEST) & (SESSIONS < pd.Timestamp("2022-07-01"))]
     )
     for fold in folds:
         assert fold.train[0] == SESSIONS[0]
@@ -63,15 +66,28 @@ def test_folds_use_no_session_or_target_from_the_holdout() -> None:
     assert SESSIONS[last + HORIZON] < HOLDOUT_START <= SESSIONS[last + HORIZON + 1]
 
 
+def test_tuning_folds_use_no_target_that_reaches_the_test_period() -> None:
+    folds = walk_forward_folds(SESSIONS, FIRST_TUNING, FIRST_TEST)
+
+    assert [fold.name for fold in folds] == TUNING_NAMES
+    for fold in folds:
+        for sessions in (fold.train, fold.test):
+            ends = SESSIONS[SESSIONS.searchsorted(sessions) + HORIZON]
+            assert (ends < FIRST_TEST).all()
+    # only those that do are left out
+    last = int(SESSIONS.searchsorted(folds[-1].test.max()))
+    assert SESSIONS[last + HORIZON + 1] >= FIRST_TEST
+
+
 def test_half_years_without_test_or_training_sessions_are_skipped() -> None:
-    missing_2020h1 = (SESSIONS >= pd.Timestamp("2020-01-01")) & (
-        SESSIONS < pd.Timestamp("2020-07-01")
+    missing_2024h1 = (SESSIONS >= pd.Timestamp("2024-01-01")) & (
+        SESSIONS < pd.Timestamp("2024-07-01")
     )
-    sessions = SESSIONS[(SESSIONS >= pd.Timestamp("2018-03-01")) & ~missing_2020h1]
+    sessions = SESSIONS[(SESSIONS >= pd.Timestamp("2022-03-01")) & ~missing_2024h1]
 
     names = [fold.name for fold in walk_forward_folds(sessions)]
 
-    assert names == [name for name in NAMES if name not in ("2018H1", "2020H1")]
+    assert names == [name for name in NAMES if name not in ("2022H1", "2024H1")]
 
 
 def test_folds_stay_the_same_when_new_data_arrives() -> None:
@@ -85,18 +101,19 @@ def test_folds_stay_the_same_when_new_data_arrives() -> None:
         assert old.test.equals(new.test)
 
 
-def test_walk_forward_predicts_every_test_row_with_every_model() -> None:
+def test_walk_forward_predicts_every_test_row_with_every_model(params_file: Path) -> None:
     data = synthetic_data()
     tested = data[(data["date"] >= FIRST_TEST) & (data["date"] < HOLDOUT_START)]
     tested = tested[tested["date"] < tested["date"].unique()[-HORIZON]]
+    models = load_models(params_file)
 
-    predictions = walk_forward(data, BASELINES)
+    predictions = walk_forward(data, models)
 
     columns = ["model", "fold", "symbol", "date", "prediction", "target"]
     assert list(predictions.columns) == columns
     assert predictions.index.equals(pd.RangeIndex(len(predictions)))
-    assert list(predictions["model"].unique()) == list(BASELINES)
-    for name in BASELINES:
+    assert list(predictions["model"].unique()) == list(models)
+    for name in models:
         rows = predictions[predictions["model"] == name][["symbol", "date", "target"]]
         pd.testing.assert_frame_equal(
             rows.sort_values(["symbol", "date"], ignore_index=True),
@@ -104,9 +121,9 @@ def test_walk_forward_predicts_every_test_row_with_every_model() -> None:
         )
 
 
-def test_no_future_value_changes_a_prediction() -> None:
+def test_no_future_value_changes_a_prediction(params_file: Path) -> None:
     data = synthetic_data()
-    fold = next(f for f in walk_forward_folds(SESSIONS) if f.name == "2021H2")
+    fold = next(f for f in walk_forward_folds(SESSIONS) if f.name == "2023H2")
     # taken from the calendar, not from the fold under test: the last target known before the
     # test window ends on the session before it
     last_known = SESSIONS[int(SESSIONS.searchsorted(fold.test.min())) - HORIZON - 1]
@@ -119,12 +136,13 @@ def test_no_future_value_changes_a_prediction() -> None:
     corrupted.loc[not_input, list(FEATURES)] = rng.uniform(
         100, 1000, (not_input.sum(), len(FEATURES))
     )
-    models = {name: BASELINES[name] for name in ("ridge", "historical_mean")}
+    models = load_models(params_file)
+    del models["zero"]  # its predictions cannot change
 
     expected, changed = walk_forward(data, models), walk_forward(corrupted, models)
 
     in_fold = expected["fold"] == fold.name
-    assert in_fold.sum() == 2 * len(SYMBOLS) * len(fold.test)
+    assert in_fold.sum() == len(models) * len(SYMBOLS) * len(fold.test)
     pd.testing.assert_frame_equal(
         changed[in_fold].drop(columns="target"),
         expected[in_fold].drop(columns="target"),
@@ -182,8 +200,8 @@ def test_score_hand_computed() -> None:
     assert scores.loc[0, "mae"] == pytest.approx(0.14)
     # 7 rows where both are nonzero, 2 of them with opposite signs
     assert scores.loc[0, "direction"] == pytest.approx(5 / 7)
-    # first date sqrt(3)/2, second 0.5, third left out because all predictions are equal
-    assert scores.loc[0, "rank_ic"] == pytest.approx(0.6830127019)
+    # first date sqrt(3)/2, second 0.5, third 0 because all predictions are equal
+    assert scores.loc[0, "rank_ic"] == pytest.approx(0.4553418013)
 
 
 @pytest.mark.parametrize(
@@ -210,7 +228,7 @@ def test_score_constant_and_zero_predictions() -> None:
     scores = score(pd.concat([constant, zero], ignore_index=True), ["model"])
 
     assert scores["model"].tolist() == ["constant", "zero"]
-    assert scores["rank_ic"].isna().all()
+    assert (scores["rank_ic"] == 0).all()
     assert scores.loc[0, "direction"] == pytest.approx(5 / 7)
     assert scores["direction"].isna().tolist() == [False, True]
 
@@ -235,7 +253,18 @@ def test_score_keeps_the_order_of_first_appearance() -> None:
         ("ridge", "2018H2"),
         ("ridge", "2018H1"),
     ]
-    np.testing.assert_allclose(by_fold["rank_ic"], 0.6830127019)
+    np.testing.assert_allclose(by_fold["rank_ic"], 0.4553418013)
+
+
+def test_staying_silent_on_most_dates_does_not_raise_rank_ic() -> None:
+    rng = np.random.default_rng(3)
+    days = np.repeat(pd.bdate_range("2024-01-01", periods=10), 5)
+    target = rng.normal(0, 0.03, 50)
+    predictions = pd.DataFrame({"model": "m", "date": days, "prediction": target, "target": target})
+    predictions.loc[days >= days[10], "prediction"] = 0.0
+
+    # perfect on 2 of 10 dates
+    assert score(predictions, ["model"]).loc[0, "rank_ic"] == pytest.approx(0.2)
 
 
 def test_rank_ic_matches_scipy_with_ties() -> None:
@@ -249,11 +278,12 @@ def test_rank_ic_matches_scipy_with_ties() -> None:
             "target": rng.integers(-2, 3, 250) / 100,
         }
     )
-    predictions.loc[:4, "prediction"] = 1.0
+    predictions.loc[:4, "prediction"] = 1.0  # scores 0
+    predictions.loc[5:9, "target"] = 0.01  # left out
     daily = [
-        spearmanr(day["prediction"], day["target"]).statistic
+        spearmanr(day["prediction"], day["target"]).statistic if day["prediction"].std() > 0 else 0
         for _, day in predictions.groupby("date")
-        if day["prediction"].std() > 0 and day["target"].std() > 0
+        if day["target"].std() > 0
     ]
 
     assert 0 < len(daily) < len(days)

@@ -51,7 +51,7 @@ uv run dvc push                                   # đẩy dữ liệu lên R2
 ## 3. Ra model mới
 
 ```sh
-uv run stock-prediction train                     # train, đăng ký thành version mới
+uv run stock-prediction train                     # train LightGBM, đăng ký thành version mới
 MLFLOW_SERVER_ENABLE_JOB_EXECUTION=false uv run mlflow server --workers 1
 ```
 
@@ -63,7 +63,7 @@ MLFLOW_SERVER_ENABLE_JOB_EXECUTION=false uv run mlflow server --workers 1
 Chỉ promote khi:
 
 - `rank_ic` cao hơn, và `mae` không tệ đi rõ rệt.
-- `features_md5` của hai bên giống nhau. Khác dữ liệu thì so điểm không công bằng.
+- `features_md5` và `first_test` của hai bên giống nhau. Khác dữ liệu hoặc khác kỳ thi thì so điểm không công bằng.
 
 ```sh
 uv run stock-prediction promote --version N       # N là số version vừa tạo
@@ -114,6 +114,8 @@ git switch -c thu/ten-y-tuong
 uv run dvc repro                                  # chỉ chạy lại bước bị ảnh hưởng
 uv run dvc metrics diff                           # điểm tốt lên hay xấu đi?
 ```
+
+Muốn dò lại tham số của model thì thay bước "sửa code" bằng `uv run stock-prediction tune` (khoảng nửa phút, xem [optuna.md](optuna.md)). Lệnh ghi bộ tốt nhất vào `params.yaml`. Chỉ cần làm khi thêm feature hoặc model xuống phong độ, không phải mỗi ngày.
 
 Giữ lại:
 
@@ -197,12 +199,12 @@ ACB ngày 4/1/2016. Giá đóng cửa vi phạm luật lớn hơn 0, kéo theo g
 
 </details>
 
-**Bài 4. Thử một ý tưởng.** Trên nhánh mới, đổi `alpha` của Ridge từ `1.0` thành `100000.0` trong `src/stock_prediction/models.py`. Điểm thay đổi thế nào? Những bước nào của pipeline được bỏ qua? Xong thì bỏ thay đổi.
+**Bài 4. Thử một ý tưởng.** Trên nhánh mới, đổi `alpha` của Ridge thành `1.0` trong `params.yaml`. Điểm thay đổi thế nào? Những bước nào của pipeline được bỏ qua? Xong thì bỏ thay đổi.
 Đạt khi: bạn đang ở `main`, sạch, và nhánh thử đã xóa.
 
 <details><summary>Đáp án</summary>
 
-Mục 6, phần "Bỏ đi". `ridge.rank_ic` tăng từ 0,0336 lên 0,0390. `validate` và `features` được bỏ qua vì chúng không dùng `models.py`.
+Mục 6, phần "Bỏ đi". `ridge.rank_ic` giảm từ 0,0178 xuống 0,0122. `validate` và `features` được bỏ qua vì chúng không dùng `params.yaml`.
 
 </details>
 

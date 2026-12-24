@@ -1,0 +1,10 @@
+# Hyperparameters, written by `stock-prediction tune`
+ridge:
+  alpha: 14353.97695930662
+lightgbm:
+  n_estimators: 94
+  learning_rate: 0.05542664648752394
+  num_leaves: 5
+  min_child_samples: 401
+  colsample_bytree: 0.4090320029679262
+  reg_lambda: 5.0402981320497355

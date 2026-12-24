@@ -20,8 +20,8 @@ stages:
       isexec: true
     - path: src/stock_prediction/cli.py
       hash: md5
-      md5: 5849f53c3ed1a85d314ebb6e801abc0f
-      size: 9886
+      md5: c8fca26955602e27723d14467d9e1e99
+      size: 11506
       isexec: true
     - path: src/stock_prediction/data
       hash: md5
@@ -40,8 +40,8 @@ stages:
       isexec: true
     - path: uv.lock
       hash: md5
-      md5: e11a8e1127291d0efc129be3be8fb240
-      size: 298190
+      md5: f260727a9cbe68d5bf18265e467fa32f
+      size: 302095
       isexec: true
     outs:
     - path: data/validated/prices.parquet
@@ -59,8 +59,8 @@ stages:
       isexec: true
     - path: src/stock_prediction/cli.py
       hash: md5
-      md5: 5849f53c3ed1a85d314ebb6e801abc0f
-      size: 9886
+      md5: c8fca26955602e27723d14467d9e1e99
+      size: 11506
       isexec: true
     - path: src/stock_prediction/data/calendar.py
       hash: md5
@@ -79,8 +79,8 @@ stages:
       isexec: true
     - path: uv.lock
       hash: md5
-      md5: e11a8e1127291d0efc129be3be8fb240
-      size: 298190
+      md5: f260727a9cbe68d5bf18265e467fa32f
+      size: 302095
       isexec: true
     outs:
     - path: data/features/features.parquet
@@ -108,13 +108,13 @@ stages:
       isexec: true
     - path: src/stock_prediction/cli.py
       hash: md5
-      md5: 5849f53c3ed1a85d314ebb6e801abc0f
-      size: 9886
+      md5: c8fca26955602e27723d14467d9e1e99
+      size: 11506
       isexec: true
     - path: src/stock_prediction/evaluation.py
       hash: md5
-      md5: 84f38d9efdc0d85340c6f16688d3f29b
-      size: 4494
+      md5: 6f1fb182406fe541dd7235e7615f3266
+      size: 5033
       isexec: true
     - path: src/stock_prediction/features.py
       hash: md5
@@ -123,8 +123,8 @@ stages:
       isexec: true
     - path: src/stock_prediction/models.py
       hash: md5
-      md5: abb09cee1e01746eeddbf98d45262446
-      size: 2218
+      md5: 0e3467a0421f4748a04c973457fd4d30
+      size: 3378
       isexec: true
     - path: src/stock_prediction/target.py
       hash: md5
@@ -133,22 +133,33 @@ stages:
       isexec: true
     - path: src/stock_prediction/tracking.py
       hash: md5
-      md5: be5ef8b3af429d7060266f9ff529817b
-      size: 2510
+      md5: a7177cefec9a69460c84aabc731a6845
+      size: 2509
       isexec: true
     - path: uv.lock
       hash: md5
-      md5: e11a8e1127291d0efc129be3be8fb240
-      size: 298190
+      md5: f260727a9cbe68d5bf18265e467fa32f
+      size: 302095
       isexec: true
+    params:
+      params.yaml:
+        lightgbm:
+          n_estimators: 94
+          learning_rate: 0.05542664648752394
+          num_leaves: 5
+          min_child_samples: 401
+          colsample_bytree: 0.4090320029679262
+          reg_lambda: 5.0402981320497355
+        ridge:
+          alpha: 14353.97695930662
     outs:
     - path: data/evaluation/predictions.parquet
       hash: md5
-      md5: 7f678fe4d6dfc39869befb4675289a2d
-      size: 1428651
+      md5: c094ef698da00519e590a2c92826dffe
+      size: 987110
       isexec: true
     - path: metrics.json
       hash: md5
-      md5: 9bf8d1943015e613db1185c6cacea492
-      size: 229
+      md5: 401272a7ee7e4c59c2e8887e6d9eb069
+      size: 343
       isexec: true

@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 
 from stock_prediction.evaluation import score
-from stock_prediction.models import BASELINES
+from stock_prediction.models import load_models
 from stock_prediction.tracking import EXPERIMENT, log_evaluation, version_tags
 
 
@@ -30,12 +30,12 @@ def predictions() -> pd.DataFrame:
 
 
 def test_one_run_per_model_with_params_scores_and_versions(
-    predictions: pd.DataFrame, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    predictions: pd.DataFrame, tmp_path: Path, params_file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.chdir(tmp_path)  # MLflow's default store is in the working directory
     data = tmp_path / "features.parquet"
     data.write_bytes(b"hello")
-    models = {name: BASELINES[name] for name in ("zero", "ridge")}
+    models = {name: load_models(params_file)[name] for name in ("zero", "ridge")}
 
     log_evaluation(predictions, models, [data])
 
@@ -58,8 +58,10 @@ def test_one_run_per_model_with_params_scores_and_versions(
     assert table.splitlines()[0] == "fold,mae,direction,rank_ic"
     assert ridge.data.tags["features_md5"] == "5d41402abc4b2a76b9719d911017c592"
     assert ridge.data.tags["git_dirty"] in {"true", "false"}
-    # always predicting 0 gives no direction and no ranking
-    assert set(runs["zero"].data.metrics) == {"mae"}
+    # always predicting 0 gives no direction, and a ranking worth 0
+    zero = runs["zero"].data.metrics
+    assert set(zero) == {"mae", "rank_ic", "fold_rank_ic"}
+    assert zero["rank_ic"] == 0
 
 
 def test_version_changes_with_any_single_value(tmp_path: Path) -> None:

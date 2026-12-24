@@ -7,13 +7,13 @@ import httpx
 import numpy as np
 import pandas as pd
 import pytest
+import yaml
 
 from stock_prediction import cli
 from stock_prediction.data.dnse_auth import MissingCredentialsError
 from stock_prediction.data.sources import PriceSource
 from stock_prediction.evaluation import HOLDOUT_START
 from stock_prediction.features import FEATURES
-from stock_prediction.models import BASELINES
 
 UNIVERSE = """\
 index: TEST
@@ -186,9 +186,9 @@ def test_features_writes_features_and_target(
     assert "target: 285 rows" in caplog.text
 
 
-def write_features_and_target(folder: Path) -> None:
+def write_features_and_target(folder: Path, start: str = "2024-07-01") -> None:
     rng = np.random.default_rng(0)
-    days = pd.bdate_range("2024-07-01", "2026-03-31")
+    days = pd.bdate_range(start, "2026-03-31")
     index = pd.MultiIndex.from_product([["AAA", "BBB", "CCC"], days], names=["symbol", "date"])
     values = rng.normal(0, 1, (len(index), len(FEATURES)))
     features = pd.DataFrame(values, index=index, columns=list(FEATURES)).reset_index()
@@ -198,7 +198,8 @@ def write_features_and_target(folder: Path) -> None:
     target[target["date"] < days[-5]].to_parquet(folder / "target.parquet")
 
 
-def test_evaluate_writes_predictions_of_every_baseline_before_the_holdout(
+@pytest.mark.usefixtures("params_file")
+def test_evaluate_writes_predictions_of_every_model_before_the_holdout(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     caplog.set_level(logging.INFO)
@@ -211,19 +212,51 @@ def test_evaluate_writes_predictions_of_every_baseline_before_the_holdout(
 
     assert [path.name for path in (tmp_path / "evaluation").iterdir()] == ["predictions.parquet"]
     predictions = pd.read_parquet(tmp_path / "evaluation" / "predictions.parquet")
-    assert list(predictions["model"].unique()) == list(BASELINES)
+    models = ["zero", "historical_mean", "ridge", "lightgbm"]
+    assert list(predictions["model"].unique()) == models
     assert set(predictions["fold"]) == {"2025H1", "2025H2"}
     assert predictions["date"].max() < HOLDOUT_START
     assert "score by model" in caplog.text
     assert "rank_ic per fold" in caplog.text
     assert (tmp_path / "mlflow.db").exists()
     metrics = json.loads((tmp_path / "metrics.json").read_text(encoding="utf-8"))
-    assert metrics["zero"] == {"mae": pytest.approx(predictions["target"].abs().mean(), abs=1e-6)}
+    zero_mae = pytest.approx(predictions["target"].abs().mean(), abs=1e-6)
+    assert metrics["zero"] == {"mae": zero_mae, "rank_ic": 0.0}
     assert set(metrics["ridge"]) == {"mae", "direction", "rank_ic"}
+    assert set(metrics["lightgbm"]) == {"mae", "direction", "rank_ic"}
 
 
+def test_tune_rewrites_only_its_own_section(
+    tmp_path: Path,
+    params_file: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO)
+    # long enough for two tuning folds, 2021H1 and 2021H2
+    write_features_and_target(tmp_path, start="2020-07-01")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("stock_prediction.tracking.version_tags", lambda files: {"git": "x"})
+    before = params_file.read_text(encoding="utf-8").splitlines()
+    argv = ["prog", "tune", "--model", "ridge", "--trials", "2", "--features-dir", "."]
+    monkeypatch.setattr("sys.argv", argv)
+
+    cli.main()
+
+    after = params_file.read_text(encoding="utf-8").splitlines()
+    # the comment, the ridge header, and the lightgbm section are kept as they were
+    assert after[:2] == before[:2]
+    assert after[3:] == before[3:]
+    assert after[2] != before[2]
+    alpha = yaml.safe_load("\n".join(after))["ridge"]["alpha"]
+    assert 1e-1 <= alpha <= 1e9
+    assert "2 trials, 0 pruned, best rank_ic" in caplog.text
+
+
+@pytest.mark.parametrize("model", ["ridge", "lightgbm"])
+@pytest.mark.usefixtures("params_file")
 def test_train_promote_and_predict(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, model: str
 ) -> None:
     caplog.set_level(logging.INFO)
     write_features_and_target(tmp_path)
@@ -242,7 +275,7 @@ def test_train_promote_and_predict(
         run("train", "--features-dir", ".")
     assert "uncommitted changes" in caplog.text
     git_dirty = "false"
-    run("train", "--features-dir", ".", "--alpha", "10")
+    run("train", "--features-dir", ".", "--model", model)
     run("promote", "--version", "1")
     run("predict", "--features-dir", ".", "--universe", "universe.yaml", "--output-dir", "out")
 
