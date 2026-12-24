@@ -1,6 +1,7 @@
 """Command line entry point. Each subcommand is one pipeline step."""
 
 import argparse
+import json
 import logging
 from collections.abc import Callable
 from datetime import UTC, date, datetime
@@ -118,6 +119,11 @@ def evaluate(args: argparse.Namespace) -> None:
     )
     for title, table in {"score by model": by_model, "rank_ic per fold": per_fold}.items():
         logger.info("%s:\n%s", title, table.to_string(float_format="{:.4f}".format))
+    metrics = {
+        str(model): {str(metric): round(value, 6) for metric, value in scores.dropna().items()}
+        for model, scores in by_model.iterrows()
+    }
+    args.metrics.write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
     log_evaluation(predictions, BASELINES, files)
 
 
@@ -189,6 +195,7 @@ def build_parser() -> argparse.ArgumentParser:
     command = commands.add_parser("evaluate", help="walk-forward evaluation of the baselines")
     command.add_argument("--features-dir", type=Path, default=Path("data/features"))
     command.add_argument("--output-dir", type=Path, default=Path("data/evaluation"))
+    command.add_argument("--metrics", type=Path, default=Path("metrics.json"))
     command.set_defaults(run=evaluate)
 
     command = commands.add_parser("train", help="train the model and register a new version")

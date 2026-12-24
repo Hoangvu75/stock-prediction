@@ -1,0 +1,154 @@
+schema: '2.0'
+stages:
+  validate:
+    cmd: stock-prediction validate
+    deps:
+    - path: config/listings.yaml
+      hash: md5
+      md5: 09f757336948208da28cda5253969371
+      size: 571
+      isexec: true
+    - path: config/universe.yaml
+      hash: md5
+      md5: b2f601a351609dd5379edcea11aef23a
+      size: 653
+      isexec: true
+    - path: data/raw/prices_dnse.parquet
+      hash: md5
+      md5: 53c3d7e7f508d99f6a283cfc04cc1b2a
+      size: 1322562
+      isexec: true
+    - path: src/stock_prediction/cli.py
+      hash: md5
+      md5: a50aedfa8438c3e78671cdb85551ced5
+      size: 9598
+      isexec: true
+    - path: src/stock_prediction/data
+      hash: md5
+      md5: 3beada8d1238b593cc4836fbdf1a908f.dir
+      size: 16281
+      nfiles: 6
+    - path: src/stock_prediction/listings.py
+      hash: md5
+      md5: 51bd37ee59e682876b69b35eb590c69a
+      size: 733
+      isexec: true
+    - path: src/stock_prediction/universe.py
+      hash: md5
+      md5: e8477e028c08bd73bc61a1af2f01039c
+      size: 2237
+      isexec: true
+    - path: uv.lock
+      hash: md5
+      md5: db129c2272f6a4751c57135ba2071148
+      size: 289001
+      isexec: true
+    outs:
+    - path: data/validated/prices.parquet
+      hash: md5
+      md5: 140ee0fdbd7802dd36c25188ab2ed801
+      size: 1323868
+      isexec: true
+  features:
+    cmd: stock-prediction features
+    deps:
+    - path: data/validated/prices.parquet
+      hash: md5
+      md5: 140ee0fdbd7802dd36c25188ab2ed801
+      size: 1323868
+      isexec: true
+    - path: src/stock_prediction/cli.py
+      hash: md5
+      md5: a50aedfa8438c3e78671cdb85551ced5
+      size: 9598
+      isexec: true
+    - path: src/stock_prediction/data/calendar.py
+      hash: md5
+      md5: 51263d448502b6f2f2253ce2ac7ab06e
+      size: 1273
+      isexec: true
+    - path: src/stock_prediction/features.py
+      hash: md5
+      md5: 79a5ed112862a3377876a7578b7d4a60
+      size: 3734
+      isexec: true
+    - path: src/stock_prediction/target.py
+      hash: md5
+      md5: 38ddcfe0bdc853dbf74829cc1457ac8a
+      size: 679
+      isexec: true
+    - path: uv.lock
+      hash: md5
+      md5: db129c2272f6a4751c57135ba2071148
+      size: 289001
+      isexec: true
+    outs:
+    - path: data/features/features.parquet
+      hash: md5
+      md5: d31e96a49cbe9b01833f9cfa97116217
+      size: 9345789
+      isexec: true
+    - path: data/features/target.parquet
+      hash: md5
+      md5: 01b6868265abcb894c292620663c6485
+      size: 713647
+      isexec: true
+  evaluate:
+    cmd: stock-prediction evaluate
+    deps:
+    - path: data/features/features.parquet
+      hash: md5
+      md5: d31e96a49cbe9b01833f9cfa97116217
+      size: 9345789
+      isexec: true
+    - path: data/features/target.parquet
+      hash: md5
+      md5: 01b6868265abcb894c292620663c6485
+      size: 713647
+      isexec: true
+    - path: src/stock_prediction/cli.py
+      hash: md5
+      md5: a50aedfa8438c3e78671cdb85551ced5
+      size: 9598
+      isexec: true
+    - path: src/stock_prediction/evaluation.py
+      hash: md5
+      md5: 84f38d9efdc0d85340c6f16688d3f29b
+      size: 4494
+      isexec: true
+    - path: src/stock_prediction/features.py
+      hash: md5
+      md5: 79a5ed112862a3377876a7578b7d4a60
+      size: 3734
+      isexec: true
+    - path: src/stock_prediction/models.py
+      hash: md5
+      md5: abb09cee1e01746eeddbf98d45262446
+      size: 2218
+      isexec: true
+    - path: src/stock_prediction/target.py
+      hash: md5
+      md5: 38ddcfe0bdc853dbf74829cc1457ac8a
+      size: 679
+      isexec: true
+    - path: src/stock_prediction/tracking.py
+      hash: md5
+      md5: be5ef8b3af429d7060266f9ff529817b
+      size: 2510
+      isexec: true
+    - path: uv.lock
+      hash: md5
+      md5: db129c2272f6a4751c57135ba2071148
+      size: 289001
+      isexec: true
+    outs:
+    - path: data/evaluation/predictions.parquet
+      hash: md5
+      md5: 7f678fe4d6dfc39869befb4675289a2d
+      size: 1428651
+      isexec: true
+    - path: metrics.json
+      hash: md5
+      md5: 9bf8d1943015e613db1185c6cacea492
+      size: 229
+      isexec: true

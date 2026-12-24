@@ -1,0 +1,47 @@
+# Run with: uv run dvc repro
+# A stage runs again only when one of its deps changed. uv.lock is one of them because
+# another library version can give another result.
+stages:
+  validate:
+    cmd: stock-prediction validate
+    deps:
+      - config/listings.yaml
+      - config/universe.yaml
+      - data/raw/prices_dnse.parquet
+      - src/stock_prediction/cli.py
+      - src/stock_prediction/data
+      - src/stock_prediction/listings.py
+      - src/stock_prediction/universe.py
+      - uv.lock
+    outs:
+      - data/validated/prices.parquet
+  features:
+    cmd: stock-prediction features
+    deps:
+      - data/validated/prices.parquet
+      - src/stock_prediction/cli.py
+      - src/stock_prediction/data/calendar.py
+      - src/stock_prediction/features.py
+      - src/stock_prediction/target.py
+      - uv.lock
+    outs:
+      - data/features/features.parquet
+      - data/features/target.parquet
+  evaluate:
+    cmd: stock-prediction evaluate
+    deps:
+      - data/features/features.parquet
+      - data/features/target.parquet
+      - src/stock_prediction/cli.py
+      - src/stock_prediction/evaluation.py
+      - src/stock_prediction/features.py
+      - src/stock_prediction/models.py
+      - src/stock_prediction/target.py
+      - src/stock_prediction/tracking.py
+      - uv.lock
+    outs:
+      - data/evaluation/predictions.parquet
+    metrics:
+      # In Git rather than in DVC, so that a pull request shows how the scores change
+      - metrics.json:
+          cache: false

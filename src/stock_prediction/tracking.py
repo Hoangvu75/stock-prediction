@@ -15,7 +15,7 @@ from stock_prediction.evaluation import FIRST_TEST, HOLDOUT_START, score
 from stock_prediction.models import Model
 from stock_prediction.target import HORIZON
 
-EXPERIMENT = "walk-forward"
+EXPERIMENT = "evaluation"
 
 
 def version_tags(files: list[Path]) -> dict[str, str]:

@@ -1,3 +1,4 @@
+import json
 import logging
 from datetime import date
 from pathlib import Path
@@ -198,6 +199,9 @@ def test_evaluate_writes_predictions_of_every_baseline_before_the_holdout(
     assert "score by model" in caplog.text
     assert "rank_ic per fold" in caplog.text
     assert (tmp_path / "mlflow.db").exists()
+    metrics = json.loads((tmp_path / "metrics.json").read_text(encoding="utf-8"))
+    assert metrics["zero"] == {"mae": pytest.approx(predictions["target"].abs().mean(), abs=1e-6)}
+    assert set(metrics["ridge"]) == {"mae", "direction", "rank_ic"}
 
 
 def test_train_promote_and_predict(
