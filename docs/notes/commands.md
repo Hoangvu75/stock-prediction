@@ -4,6 +4,8 @@ Những việc một MLOps engineer làm thường xuyên với project này, x�
 
 Tất cả chạy trong WSL, tại `/mnt/d/Workspace/stock-prediction`. Lệnh của project luôn bắt đầu bằng `uv run`. Quên tham số thì thêm `--help`.
 
+MLflow chạy trên cluster, nên máy phải bật cluster và đặt biến `MLFLOW_TRACKING_URI` một lần, xem [mlflow.md](mlflow.md#bật-lên).
+
 ## Bảng nhớ nhanh
 
 | Tình huống | Lệnh chính |
@@ -52,12 +54,11 @@ uv run dvc push                                   # đẩy dữ liệu lên R2
 
 ```sh
 uv run stock-prediction train                     # train LightGBM, đăng ký thành version mới
-MLFLOW_SERVER_ENABLE_JOB_EXECUTION=false uv run mlflow server --workers 1
 ```
 
-Đợi khoảng 20 giây rồi so sánh trên trình duyệt:
+So sánh trên trình duyệt:
 
-1. Mở <http://localhost:5000/#/models/vn30-return-5d>, xem version nào đang có nhãn `@champion`.
+1. Mở <http://mlflow.localhost/#/models/vn30-return-5d>, xem version nào đang có nhãn `@champion`.
 2. Vào **Experiments** → `training`, tick run mới nhất và run của champion, bấm **Compare**.
 
 Chỉ promote khi:
@@ -230,6 +231,8 @@ Mục 7. Dữ liệu lúc đó đến ngày 23/12/2026.
 |---|---|---|
 | `stock-prediction: command not found` | Thiếu `uv run` | Thêm `uv run` ở đầu |
 | `the code has uncommitted changes...` | `train` từ chối vì code chưa commit | `git status`, rồi commit hoặc `git restore` |
+| `Retrying (Retry(total=...` lặp lại mãi | Không gọi được MLflow server | `Ctrl+C`, bật Docker rồi chạy `./bootstrap/up.sh` trong repo gitops |
+| `Registered model alias champion not found` | Server chưa có champion | `train` rồi `promote` |
 | `didn't change, skipping` | Đầu vào không đổi nên DVC bỏ qua bước đó | Không cần làm gì |
 | `DNSE_API_KEY and DNSE_API_SECRET must be set...` | Không tìm thấy key DNSE | Kiểm tra `~/.config/stock-prediction/dnse.env` |
 | `Unable to locate credentials` | DVC chưa có key của R2 | Xem phần R2 trong [dvc.md](dvc.md) |

@@ -56,7 +56,16 @@ uv run stock-prediction promote --version 1     # makes it the champion, also us
 uv run stock-prediction predict                 # 5-session forecasts by the champion
 ```
 
-To browse the evaluations and model versions, start MLflow and open <http://localhost:5000>. The variable turns off
+Runs and models go to the MLflow server of the cluster (see
+[stock-prediction-gitops](https://github.com/Hoangvu75/stock-prediction-gitops)) when this is set, and can be browsed at
+the same address:
+
+```sh
+export MLFLOW_TRACKING_URI=http://mlflow.localhost
+```
+
+Without it, they go to `mlflow.db` and `mlruns/` in this directory. To browse those, start MLflow and open
+<http://localhost:5000>. The variable turns off
 background workers that this project does not need, which saves about 2 GB of memory.
 
 ```sh

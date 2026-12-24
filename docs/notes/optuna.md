@@ -139,7 +139,7 @@ Chạy lại đúng lệnh `tune` đó lần nữa: `git diff` có đổi không
 MLFLOW_SERVER_ENABLE_JOB_EXECUTION=false uv run mlflow server --workers 1
 ```
 
-Mở <http://localhost:5000>, chọn **Model training**, vào **Experiments** → `tuning`. Gõ vào ô tìm kiếm:
+Mở <http://localhost:5000> (hoặc <http://mlflow.localhost> nếu dùng server trên cluster, khi đó khỏi chạy lệnh trên), chọn **Model training**, vào **Experiments** → `tuning`. Gõ vào ô tìm kiếm:
 
 ```
 tags.state = "pruned"
