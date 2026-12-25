@@ -1,6 +1,7 @@
 import json
 import logging
-from datetime import date
+from collections.abc import Callable
+from datetime import date, datetime, tzinfo
 from pathlib import Path
 
 import httpx
@@ -11,6 +12,7 @@ import yaml
 
 from stock_prediction import cli
 from stock_prediction.backtest import backtest
+from stock_prediction.data import dnse_auth
 from stock_prediction.data.dnse_auth import MissingCredentialsError
 from stock_prediction.data.sources import PriceSource
 from stock_prediction.evaluation import HOLDOUT_START
@@ -48,11 +50,24 @@ class FakeSource:
         return prices(symbol, [10.0, 11.0]).drop(columns="symbol")
 
 
-def run_ingest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *extra: str) -> None:
+class LateSource(FakeSource):
+    """BBB's last session is not published yet."""
+
+    def fetch(self, symbol: str, start: date, end: date) -> pd.DataFrame:
+        frame = super().fetch(symbol, start, end)
+        return frame.iloc[:-1] if symbol == "BBB" else frame
+
+
+def run_ingest(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *extra: str,
+    source: Callable[[httpx.Client], PriceSource] = FakeSource,
+) -> None:
     universe = tmp_path / "universe.yaml"
     universe.write_text(UNIVERSE, encoding="utf-8")
     requested_ends.clear()
-    monkeypatch.setitem(cli.SOURCES, "dnse", FakeSource)
+    monkeypatch.setitem(cli.SOURCES, "dnse", source)
     argv = ["prog", "ingest", "--universe", str(universe), "--raw-dir", str(tmp_path), *extra]
     monkeypatch.setattr("sys.argv", argv)
     cli.main()
@@ -75,6 +90,109 @@ def test_ingest_defaults_end_to_latest_complete_day(
     run_ingest(tmp_path, monkeypatch)
 
     assert set(requested_ends) == {date(2026, 2, 3)}
+
+
+def test_ingest_session_writes_when_every_symbol_has_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_ingest(tmp_path, monkeypatch, "--session", "2026-01-06")
+
+    assert set(requested_ends) == {date(2026, 1, 6)}
+    assert len(pd.read_parquet(tmp_path / "prices_dnse.parquet")) == 6
+
+
+def test_ingest_session_missing_for_a_symbol_exits_and_keeps_the_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    output = tmp_path / "prices_dnse.parquet"
+    output.write_bytes(b"previous version")
+
+    with pytest.raises(SystemExit) as exit_info:
+        run_ingest(tmp_path, monkeypatch, "--session", "2026-01-06", source=LateSource)
+
+    assert exit_info.value.code == 1
+    assert "no prices for 2026-01-06 yet: BBB" in caplog.text
+    assert output.read_bytes() == b"previous version"
+
+
+def test_ingest_refuses_session_with_end(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        run_ingest(tmp_path, monkeypatch, "--session", "2026-01-06", "--end", "2026-01-06")
+
+    assert exit_info.value.code == 2
+    assert not requested_ends
+
+
+def run_trading_day(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, now: str, sessions: list[str], *argv: str
+) -> None:
+    class FixedTime(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> datetime:  # type: ignore[override]
+            return datetime.fromisoformat(now).astimezone(tz)
+
+    monkeypatch.setattr(cli, "datetime", FixedTime)
+    monkeypatch.setattr(dnse_auth, "CREDENTIALS_FILE", tmp_path / "dnse.env")
+    monkeypatch.setenv("DNSE_API_KEY", "test-key")
+    monkeypatch.setenv("DNSE_API_SECRET", "test-secret")
+    monkeypatch.setattr(
+        cli, "dnse_sessions", lambda client, auth: [date.fromisoformat(s) for s in sessions]
+    )
+    monkeypatch.setattr("sys.argv", ["prog", "trading-day", *argv])
+    cli.main()
+
+
+FRIDAY = "2026-12-25T10:00:00+07:00"
+
+
+@pytest.mark.parametrize(
+    ("now", "sessions", "argv", "expected"),
+    [
+        (FRIDAY, ["2026-12-25", "2026-12-28", "2026-12-30"], [], "true"),
+        (FRIDAY, ["2026-12-25", "2026-12-28", "2026-12-30"], ["--date", "2026-12-29"], "false"),
+        # a Saturday: the list starts at Monday
+        ("2026-12-26T10:00:00+07:00", ["2026-12-28", "2026-12-29"], [], "false"),
+        # still Sunday in UTC, already Monday in Vietnam
+        ("2026-12-27T18:00:00+00:00", ["2026-12-28", "2026-12-29"], [], "true"),
+    ],
+)
+def test_trading_day_prints_only_the_answer(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    now: str,
+    sessions: list[str],
+    argv: list[str],
+    expected: str,
+) -> None:
+    run_trading_day(tmp_path, monkeypatch, now, sessions, *argv)
+
+    assert capsys.readouterr().out == f"{expected}\n"
+
+
+@pytest.mark.parametrize(
+    ("sessions", "day", "error"),
+    [
+        (["2026-12-25", "2026-12-28"], "2026-12-24", "not 2026-12-24"),
+        (["2026-12-25", "2026-12-28"], "2026-12-29", "not 2026-12-29"),
+        ([], "2026-12-25", "no sessions"),
+    ],
+)
+def test_trading_day_outside_what_dnse_knows_exits(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+    sessions: list[str],
+    day: str,
+    error: str,
+) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        run_trading_day(tmp_path, monkeypatch, FRIDAY, sessions, "--date", day)
+
+    assert exit_info.value.code == 1
+    assert error in caplog.text
+    assert capsys.readouterr().out == ""
 
 
 def test_ingest_without_a_key_exits(

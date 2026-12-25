@@ -18,9 +18,11 @@ from stock_prediction.data.compare import compare_sources
 from stock_prediction.data.dnse_auth import DnseAuth, MissingCredentialsError
 from stock_prediction.data.ingest import fetch_all, write_atomically
 from stock_prediction.data.sources import (
+    VN_TZ,
     DnseSource,
     PriceSource,
     YahooSource,
+    dnse_sessions,
     latest_complete_day,
 )
 from stock_prediction.data.validate import InvalidPricesError, repair_ohlc, validate_prices
@@ -54,9 +56,29 @@ def _prices_path(raw_dir: Path, source: str) -> Path:
     return raw_dir / f"prices_{source}.parquet"
 
 
+def trading_day(args: argparse.Namespace) -> None:
+    today = datetime.now(VN_TZ).date()
+    day = args.date or today
+    try:
+        auth = DnseAuth.load()
+    except MissingCredentialsError as error:
+        logger.error("%s", error)
+        raise SystemExit(1) from None
+    with httpx.Client(timeout=30) as client:
+        sessions = dnse_sessions(client, auth)
+    if not sessions:
+        logger.error("DNSE returned no sessions")
+        raise SystemExit(1)
+    # A wrong "false" would make the pipeline skip the day without a trace
+    if not today <= day <= sessions[-1]:
+        logger.error("DNSE only knows the sessions from %s to %s, not %s", today, sessions[-1], day)
+        raise SystemExit(1)
+    print("true" if day in sessions else "false")
+
+
 def ingest(args: argparse.Namespace) -> None:
     symbols = Universe.load(args.universe).all_symbols()
-    end = args.end or latest_complete_day(datetime.now(UTC))
+    end = args.session or args.end or latest_complete_day(datetime.now(UTC))
     # Yahoo rejects the default httpx user agent
     with httpx.Client(timeout=30, headers={"User-Agent": "Mozilla/5.0"}) as client:
         try:
@@ -65,6 +87,12 @@ def ingest(args: argparse.Namespace) -> None:
             logger.error("%s", error)
             raise SystemExit(1) from None
         prices = fetch_all(source, symbols, args.start, end)
+    if args.session:
+        present = set(prices.loc[prices["date"] == pd.Timestamp(args.session), "symbol"])
+        if missing := sorted(set(symbols) - present):
+            more = f" and {len(missing) - 5} more" if len(missing) > 5 else ""
+            logger.error("no prices for %s yet: %s%s", args.session, ", ".join(missing[:5]), more)
+            raise SystemExit(1)
     write_atomically(prices, _prices_path(args.raw_dir, args.source))
 
 
@@ -258,9 +286,17 @@ def build_parser() -> argparse.ArgumentParser:
     command.add_argument("--source", choices=SOURCES, default="dnse")
     command.add_argument("--universe", type=Path, default=Path("config/universe.yaml"))
     command.add_argument("--start", type=date.fromisoformat, default=date(2016, 1, 1))
-    command.add_argument("--end", type=date.fromisoformat, help="default: last completed day")
+    last = command.add_mutually_exclusive_group()
+    last.add_argument("--end", type=date.fromisoformat, help="default: last completed day")
+    last.add_argument(
+        "--session", type=date.fromisoformat, help="the end, and every symbol must have it"
+    )
     command.add_argument("--raw-dir", type=Path, default=Path("data/raw"))
     command.set_defaults(run=ingest)
+
+    command = commands.add_parser("trading-day", help="print whether a day is a trading session")
+    command.add_argument("--date", type=date.fromisoformat, help="default: today in Vietnam")
+    command.set_defaults(run=trading_day)
 
     command = commands.add_parser("compare", help="cross-check DNSE against Yahoo")
     command.add_argument("--raw-dir", type=Path, default=Path("data/raw"))
