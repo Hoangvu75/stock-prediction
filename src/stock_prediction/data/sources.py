@@ -77,6 +77,12 @@ def _normalise(frame: pd.DataFrame, epoch_seconds: Any, end: date) -> pd.DataFra
     return frame[COLUMNS].reset_index(drop=True)
 
 
+def dnse_sessions(client: httpx.Client, auth: httpx.Auth) -> list[date]:
+    """Sessions from today, or from the next one if today is none, up to a year ahead."""
+    payload = _get_json(client, "https://openapi.dnse.com.vn/market/working-dates", {}, auth)
+    return [date.fromisoformat(day) for day in payload["workingDates"]]
+
+
 class DnseSource:
     """DNSE's official OpenAPI. It needs an API key, which comes with a DNSE account."""
 

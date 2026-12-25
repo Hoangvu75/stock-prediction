@@ -14,6 +14,7 @@ from stock_prediction.data.sources import (
     NoDataError,
     PriceSource,
     YahooSource,
+    dnse_sessions,
     latest_complete_day,
 )
 
@@ -118,6 +119,17 @@ def test_only_transient_errors_are_retried(status: int, expected_calls: int) -> 
     assert len(signatures) == expected_calls
     assert len(set(signatures)) == expected_calls  # DNSE rejects a signature it has seen
     assert error.value.__notes__ == ["reason given by DNSE"]
+
+
+def test_dnse_sessions_are_signed_and_parsed() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url == "https://openapi.dnse.com.vn/market/working-dates"
+        assert "X-Signature" in request.headers
+        return httpx.Response(200, json={"workingDates": ["2026-12-25", "2026-12-28"]})
+
+    sessions = dnse_sessions(client(handler), DnseAuth("test-key", "test-secret"))
+
+    assert sessions == [date(2026, 12, 25), date(2026, 12, 28)]
 
 
 @pytest.mark.parametrize(
