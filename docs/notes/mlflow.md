@@ -81,7 +81,7 @@ Xong thì nhấn `Ctrl+C` để tắt server.
 <summary>Đáp án</summary>
 
 - Bản cũ, với `alpha` do Optuna chọn: 0,018 so với 0,012.
-- Bản mới có `git_dirty = true`: nó chạy khi `params.yaml` đã sửa mà chưa commit, còn commit được ghi lại chứa `alpha` cũ. Checkout commit đó rồi chạy lại sẽ ra kết quả khác. Ở đây may mắn là `alpha` có trong Parameters, nhưng nếu sửa một dòng công thức thì không còn dấu vết. Vì vậy một model `git_dirty = true` không được phép lên production; quality gate ở Phase 3 sẽ chặn.
+- Bản mới có `git_dirty = true`: nó chạy khi `params.yaml` đã sửa mà chưa commit, còn commit được ghi lại chứa `alpha` cũ. Checkout commit đó rồi chạy lại sẽ ra kết quả khác. Ở đây may mắn là `alpha` có trong Parameters, nhưng nếu sửa một dòng công thức thì không còn dấu vết. Vì vậy một model `git_dirty = true` không được phép lên production, và [quality gate](quality-gate.md) chặn nó.
 - `features_md5` và `target_md5` của hai run giống nhau.
 
 </details>
@@ -105,12 +105,13 @@ train ──> version 2 <── alias champion <── predict
 
 `predict` chỉ biết tên `champion`, không biết số version. Vì vậy đổi model hay rollback chỉ là chuyển alias, không phải sửa code.
 
-## Ba lệnh
+## Bốn lệnh
 
 | Lệnh | Làm gì |
 |---|---|
 | `uv run stock-prediction train` | Chấm điểm bằng walk-forward trên 2022–2025, sau đó train trên **mọi** dữ liệu đã có đáp án, đăng ký thành version mới ([vì sao](evaluation.md#chấm-công-thức-nhưng-dùng-model-đã-học-hết)). Mặc định là LightGBM; thêm `--model ridge` để train Ridge |
-| `uv run stock-prediction promote --version 1` | Chuyển alias `champion` sang version 1 |
+| `uv run stock-prediction gate --version 1` | Kiểm tra version 1 và gắn kết quả lên nó bằng tag `gate` ([quality-gate.md](quality-gate.md)) |
+| `uv run stock-prediction promote --version 1` | Chuyển alias `champion` sang version 1. Từ chối version chưa qua gate, trừ khi thêm `--skip-gate` |
 | `uv run stock-prediction predict` | Dự đoán 5 phiên tới cho rổ VN30 bằng champion, ghi vào `data/predictions/` |
 
 Code: [registry.py](../../src/stock_prediction/registry.py). Có ba điểm đáng chú ý:
@@ -126,16 +127,19 @@ Tạo hai version. Mỗi lệnh in ra số version vừa tạo; dưới đây gi
 ```sh
 uv run stock-prediction train --model ridge
 uv run stock-prediction train --model lightgbm
-uv run stock-prediction promote --version 1
+uv run stock-prediction promote --version 1 --skip-gate
 uv run stock-prediction predict
 ```
+
+Bài này chỉ tập chuyển alias. Cần `--skip-gate` vì Ridge không qua được gate: điểm của nó thấp hơn baseline.
 
 Chuyển sang version 2 rồi rollback:
 
 ```sh
+uv run stock-prediction gate --version 2
 uv run stock-prediction promote --version 2
 uv run stock-prediction predict
-uv run stock-prediction promote --version 1
+uv run stock-prediction promote --version 1 --skip-gate
 ```
 
 Khi server đang chạy, mở <http://localhost:5000/#/models/vn30-return-5d> để thấy nhãn `@champion` đang nằm ở version nào.
@@ -214,6 +218,7 @@ env -u MLFLOW_TRACKING_URI MLFLOW_SERVER_ENABLE_JOB_EXECUTION=false uv run mlflo
 ```sh
 uv run stock-prediction train --model ridge
 uv run stock-prediction train --model lightgbm
+uv run stock-prediction gate --version 2
 uv run stock-prediction promote --version 2
 uv run stock-prediction predict
 ```

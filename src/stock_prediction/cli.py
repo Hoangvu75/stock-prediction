@@ -200,10 +200,35 @@ def train(args: argparse.Namespace) -> None:
     logger.info("registered %s version %d", MODEL_NAME, version)
 
 
+def gate(args: argparse.Namespace) -> None:
+    from stock_prediction.gate import run_gate
+
+    data, files = _training_data(args.features_dir)
+    checks = run_gate(args.version, pd.read_parquet(files[0]), data)
+    width = max(len(check.name) for check in checks)
+    lines = [
+        f"{'PASS' if check.passed else 'FAIL'}  {check.name:<{width}}  {check.detail}"
+        for check in checks
+    ]
+    logger.info("gate of version %d:\n%s", args.version, "\n".join(lines))
+    failed = [check.name for check in checks if not check.passed]
+    if failed:
+        logger.error("version %d failed the gate: %s", args.version, ", ".join(failed))
+        raise SystemExit(1)
+    logger.info("version %d passed the gate", args.version)
+
+
 def promote(args: argparse.Namespace) -> None:
+    from stock_prediction.registry import GateNotPassedError
     from stock_prediction.registry import promote as set_champion
 
-    previous = set_champion(args.version)
+    try:
+        previous = set_champion(args.version, skip_gate=args.skip_gate)
+    except GateNotPassedError as error:
+        logger.error("%s", error)
+        raise SystemExit(1) from None
+    if args.skip_gate:
+        logger.warning("skipped the gate for version %d", args.version)
     logger.info("champion: version %s -> %d", previous or "none", args.version)
 
 
@@ -291,8 +316,18 @@ def build_parser() -> argparse.ArgumentParser:
     command.add_argument("--params", type=Path, default=Path("params.yaml"))
     command.set_defaults(run=train)
 
+    command = commands.add_parser("gate", help="check a version before it may become the champion")
+    command.add_argument("--version", type=int, required=True)
+    command.add_argument("--features-dir", type=Path, default=Path("data/features"))
+    command.set_defaults(run=gate)
+
     command = commands.add_parser("promote", help="choose the model version that predicts")
     command.add_argument("--version", type=int, required=True)
+    command.add_argument(
+        "--skip-gate",
+        action="store_true",
+        help="only for a rollback to a version without a passed gate",
+    )
     command.set_defaults(run=promote)
 
     command = commands.add_parser("predict", help="predict the next 5 sessions with the champion")

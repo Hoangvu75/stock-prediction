@@ -6,7 +6,7 @@
 |---|---|
 | **Baseline:** model mới phải thắng cách đoán đơn giản nhất | Bản mới phải tốt hơn bản đang chạy thì mới deploy |
 | **Walk-forward:** học trên quá khứ, thi trên tương lai | Staging phải giống production, nếu không test pass cũng vô nghĩa |
-| **Quality gate:** không thắng mốc thì không được lên | CI đỏ thì không được merge |
+| **[Quality gate](quality-gate.md):** không thắng mốc thì không được lên | CI đỏ thì không được merge |
 
 Hai câu nên hỏi khi nhận một model: "chia train/test theo thời gian hay ngẫu nhiên?" và "so với baseline thì sao?"
 
