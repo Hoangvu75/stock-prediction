@@ -1,6 +1,6 @@
 # Stock Prediction MLOps: kế hoạch
 
-Cập nhật: 2026-12-25. Trạng thái: **đang ở Phase 3, phần 2 trên 6**. Xem [bảng tiến độ](#đang-ở-đâu).
+Cập nhật: 2026-12-25. Trạng thái: **đang ở Phase 3, phần 3 trên 6**. Xem [bảng tiến độ](#đang-ở-đâu).
 
 ## 1. Mục tiêu
 
@@ -164,7 +164,7 @@ Mỗi phase chỉ xong khi đạt hết điều kiện ở mục "Xong khi".
 | 0. Nền tảng dev | Repo, test, CI | ✅ 2026-12-23 |
 | 1. ML chạy ở local | Từ giá thô đến dự đoán, bằng lệnh gõ tay | ✅ 2026-12-24 |
 | 2. Platform bằng GitOps | Cluster có sẵn MLflow, Vault, backup, monitoring | ✅ 2026-12-25 |
-| **3. Pipeline trong cluster** | **Các lệnh của Phase 1 tự chạy theo lịch** | **Đang làm phần 2 trên 6** |
+| **3. Pipeline trong cluster** | **Các lệnh của Phase 1 tự chạy theo lịch** | **Xong 2 trên 6 phần** |
 | 4. Serving | API trả dự đoán, đổi model bằng pull request | |
 | 5. Giám sát và train lại | Biết khi nào model xuống phong độ | |
 | 6. Hardening | Image có chữ ký, quyền tối thiểu, load test | |
@@ -235,7 +235,7 @@ Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính,
 | Phần | Làm gì | Lệnh bạn đã biết | Trạng thái |
 |---|---|---|---|
 | 1. Model học dữ liệu mới nhất | Model đem dùng học đến phiên mới nhất đã có đáp án; điểm vẫn chấm trên 2022–2025 | `train` | ✅ |
-| 2. Quality gate | Kiểm tra version vừa train trước khi được làm `champion` | `gate` (mới), `promote` | Đang làm |
+| 2. Quality gate | Kiểm tra version vừa train trước khi được làm `champion` | `gate` (mới), `promote` | ✅ |
 | 3. Đóng gói | CI build image chứa code, scan lỗ hổng, push lên GHCR theo digest | không có | |
 | 4. Luồng hằng ngày | Chiều tối mỗi ngày giao dịch: tải giá, kiểm tra, tính feature, dự đoán | `ingest` → `validate` → `features` → `predict` | |
 | 5. Luồng hằng tuần | Cuối tuần: chụp lại dữ liệu, train, đưa qua gate | `dvc add`, `dvc push` → `train` → `gate` | |
@@ -249,7 +249,7 @@ Hết Phase 3, việc còn lại của bạn là đọc kết quả, xử lý kh
 - **Chính model này có bị hỏng không?** Điểm chấm cho công thức, nên một model hỏng vẫn có thể mang điểm đẹp. Gate phải chạy thử chính nó: nhận đúng các cột, dự đoán ra số hợp lý.
 - **Có đủ mới và truy được nguồn gốc không?** Học đến ngày không cũ hơn `champion`, từ code đã commit.
 
-Không qua gate thì `promote` từ chối.
+Không qua gate thì `promote` từ chối. Ghi chú: [notes/quality-gate.md](notes/quality-gate.md).
 
 **Phần 3, đóng gói.** Trong image không có thư mục `.git`, nên commit phải được ghi vào image lúc build. Nếu không, model train trong cluster sẽ không truy được về code.
 
@@ -358,3 +358,4 @@ Không qua gate thì `promote` từ chối.
 - 2026-12-25: Phase 2, phần 4. Database của MLflow được backup lên bucket `stock-prediction-postgres`: thay đổi lên R2 trong 5 phút, mỗi ngày một bản đầy đủ lúc 20:00, giữ 30 ngày. Đã thử trên cluster riêng: xóa cả cluster rồi restore về một thời điểm, run, phiên bản và `champion` đều đúng. Khi backup ngừng, Argo CD vẫn xanh, nên phần monitoring phải có cảnh báo `ContinuousArchiving`. Một Application dùng CRD của Application khác có thể sync trước và chỉ tự thử lại 5 lần; lần này qua ở lần cuối, nên phần sau cần đặt `retry` rõ ràng.
 - 2026-12-25: Phase 2, phần 5. Monitoring: Prometheus, Alertmanager, Grafana (http://grafana.localhost, không cần đăng nhập) và metrics-server. Có cảnh báo riêng khi Vault bị khóa, backup database ngừng hoặc quá cũ, ứng dụng lệch khỏi Git, chứng chỉ không được gia hạn; đã gây sự cố thật trên cluster riêng để thử. Cảnh báo chỉ hiện trong Grafana, chưa gửi đi đâu. Tốn thêm khoảng 0,7–0,9GB RAM. Mọi Application tự thử lại khoảng nửa giờ khi sync lỗi.
 - 2026-12-25: Phase 3, phần 1. Model đăng ký được học đến phiên mới nhất đã có đáp án (18/12/2026 thay vì 24/12/2025); điểm vẫn chấm trên 2022–2025. Vì vậy train lại với cùng công thức thì điểm không đổi, và điểm không phát hiện được một model hỏng. Quality gate phải kiểm tra chính model đó.
+- 2026-12-25: Phase 3, phần 2. Lệnh `gate` kiểm tra bảy điều trước khi một version được làm `champion`; `promote` từ chối version chưa đạt. Thử với dữ liệu thật: model học từ đáp án sai đơn vị vẫn có Rank IC 0,0417 như model khỏe, nhưng bị chặn vì đoán từ −232% đến +149%. Không so thứ hạng dự đoán với `champion` như dự định, vì đổi công thức thì thứ hạng khác đi là bình thường.

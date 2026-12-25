@@ -16,10 +16,16 @@ from stock_prediction.tracking import log_scores, version_tags
 EXPERIMENT = "training"
 MODEL_NAME = "vn30-return-5d"
 CHAMPION = "champion"
+GATE_TAG = "gate"
+GATE_PASSED = "passed"
 
 
 class UncommittedCodeError(Exception):
     """The running code differs from its commit, so the model could not be rebuilt from Git."""
+
+
+class GateNotPassedError(Exception):
+    """The version has not passed the gate, so it may not become the champion."""
 
 
 def _requirements(*packages: str) -> list[str]:
@@ -84,9 +90,17 @@ def train_and_register(
         return _register(model, infer_signature(example[list(FEATURES)], model.predict(example)))
 
 
-def promote(version: int) -> int | None:
+def promote(version: int, *, skip_gate: bool = False) -> int | None:
     """Make a version the champion and return the previous one, if there was one."""
     client = mlflow.MlflowClient()
+    if not skip_gate:
+        verdict = client.get_model_version(MODEL_NAME, str(version)).tags.get(GATE_TAG)
+        if verdict != GATE_PASSED:
+            raise GateNotPassedError(
+                f"version {version} has not passed the gate (verdict: {verdict or 'not checked'}); "
+                f"see `stock-prediction gate --version {version}`. Use --skip-gate only for a "
+                "rollback"
+            )
     previous = client.get_registered_model(MODEL_NAME).aliases.get(CHAMPION)
     client.set_registered_model_alias(MODEL_NAME, CHAMPION, str(version))
     return None if previous is None else int(previous)

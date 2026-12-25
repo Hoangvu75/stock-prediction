@@ -12,13 +12,13 @@ MLflow chạy trên cluster, nên máy phải bật cluster và đặt biến `M
 |---|---|
 | [1. Đầu ngày](#1-đầu-ngày-mọi-thứ-có-ổn-không) | `git pull` → `dvc pull` → `dvc status` |
 | [2. Có giá mới](#2-có-giá-mới) | `ingest` → `dvc add` → `dvc repro` → `git commit` → `dvc push` |
-| [3. Ra model mới](#3-ra-model-mới) | `train` → so sánh trên MLflow → `promote` → `predict` |
+| [3. Ra model mới](#3-ra-model-mới) | `train` → `gate` → `promote` → `predict` |
 | [4. Model mới tệ](#4-model-mới-tệ-quay-về-bản-cũ) | `promote --version <bản cũ>` |
 | [5. Pipeline báo lỗi](#5-pipeline-báo-lỗi) | đọc lỗi → `git restore` → `dvc checkout` |
 | [6. Thử một ý tưởng](#6-thử-một-ý-tưởng) | nhánh mới → sửa → `dvc repro` → `dvc metrics diff` |
 | [7. Model này từ đâu ra?](#7-model-này-từ-đâu-ra) | MLflow → commit → `git switch --detach` → `dvc pull` |
 
-Từ Phase 3, Argo Workflows tự chạy việc 2 và phần `train` của việc 3. Phần còn lại vẫn là của bạn: quyết định dùng model nào, xử lý khi hỏng, và thử cải tiến.
+Từ Phase 3, Argo Workflows tự chạy việc 2 và phần `train`, `gate` của việc 3. Phần còn lại vẫn là của bạn: quyết định dùng model nào, xử lý khi hỏng, và thử cải tiến.
 
 ## 1. Đầu ngày: mọi thứ có ổn không?
 
@@ -53,41 +53,43 @@ uv run dvc push                                   # đẩy dữ liệu lên R2
 ## 3. Ra model mới
 
 ```sh
-uv run stock-prediction train                     # train LightGBM, đăng ký thành version mới
-```
-
-So sánh trên trình duyệt:
-
-1. Mở <http://mlflow.localhost/#/models/vn30-return-5d>, xem version nào đang có nhãn `@champion`.
-2. Vào **Experiments** → `training`, tick run mới nhất và run của champion, bấm **Compare**.
-
-Có hai trường hợp:
-
-| Bạn vừa làm gì | Điểm trên MLflow | Khi nào promote |
-|---|---|---|
-| Chỉ có thêm giá mới | `rank_ic` **giống hệt** bản cũ, vì công thức không đổi | `train_end` mới hơn |
-| Đổi code, feature hoặc `params.yaml` | `rank_ic` khác bản cũ | `rank_ic` cao hơn, và `mae` không tệ đi rõ rệt |
-
-- Chỉ thêm giá mới mà điểm lại đổi thì giá trong quá khứ đã bị sửa. Tìm hiểu lý do trước khi promote.
-- So điểm chỉ công bằng khi `first_test` và `last_test` của hai bên giống nhau.
-
-Vì sao điểm không đổi: [chấm công thức, dùng model đã học hết](evaluation.md#chấm-công-thức-nhưng-dùng-model-đã-học-hết).
-
-```sh
-uv run stock-prediction promote --version N       # N là số version vừa tạo
+uv run stock-prediction train                     # train LightGBM, in ra số version, ví dụ 4
+uv run stock-prediction gate --version 4          # kiểm tra version đó
+uv run stock-prediction promote --version 4       # cho nó làm champion
 uv run stock-prediction predict                   # dự đoán 5 phiên tới bằng champion
 ```
 
-`train` từ chối chạy khi còn thay đổi chưa commit, để model nào cũng truy được về đúng code.
+`train` từ chối chạy khi còn thay đổi chưa commit. `promote` từ chối version chưa qua `gate`.
+
+**Gate đạt thì có promote không?**
+
+| Bạn vừa làm gì | Quyết định |
+|---|---|
+| Chỉ có thêm giá mới | Promote. `rank_ic` giống hệt bản cũ là bình thường, vì công thức không đổi |
+| Đổi code, feature hoặc `params.yaml` | Mở MLflow, vào **Experiments** → `training`, tick run mới và run của champion, bấm **Compare**. Promote khi `rank_ic` cao hơn và `mae` không tệ đi rõ rệt |
+
+**Gate trượt thì dừng lại, đọc dòng `FAIL`:**
+
+| Dòng `FAIL` | Thường là do |
+|---|---|
+| `beats baseline`, `keeps up with champion` | Công thức mới kém hơn. Nếu bạn không đổi công thức thì giá trong quá khứ đã bị sửa |
+| `remembers`, `possible predictions` | Dữ liệu train bị hỏng. Kiểm tra `dvc status` và các bước tạo dữ liệu |
+| `right columns` | Model và code dùng bộ feature khác nhau. Train lại bằng code hiện tại |
+| `as new as champion` | Quên chạy mục 2 trước khi train |
+| `traceable` | Model không được tạo bằng lệnh `train` |
+
+Từng điều kiểm tra gì và vì sao: [quality-gate.md](quality-gate.md).
 
 ## 4. Model mới tệ, quay về bản cũ
 
 ```sh
-uv run stock-prediction promote --version 1
+uv run stock-prediction promote --version 3       # số version của bản cũ
 uv run stock-prediction predict
 ```
 
-Không cần train lại. Lệnh in ra `champion: version 2 -> 1`, vài giây là xong. Hãy rollback trước, tìm nguyên nhân sau.
+Không cần train lại. Lệnh in ra `champion: version 4 -> 3`, vài giây là xong. Hãy rollback trước, tìm nguyên nhân sau.
+
+Bản cũ không có tag `gate: passed`, ví dụ được train từ trước khi có gate, thì thêm `--skip-gate`. Chỉ dùng cờ này để rollback, không dùng để đưa model mới lên.
 
 ## 5. Pipeline báo lỗi
 
@@ -168,7 +170,7 @@ uv run dvc checkout
 
 ## Tự thực hành
 
-Bắt đầu khi `git status` báo sạch. Đọc đề, tự gõ lệnh từ trí nhớ, bí mới mở đáp án. Bài 1 và 2 nên làm mỗi ngày có giao dịch; bài 3 đến 5 mỗi tuần một lần.
+Bắt đầu khi `git status` báo sạch. Đọc đề, tự gõ lệnh từ trí nhớ, bí mới mở đáp án. Bài 1 và 2 nên làm mỗi ngày có giao dịch; bài 3 đến 6 mỗi tuần một lần.
 
 **Bài 1. Một ngày bình thường.** Kiểm tra đầu ngày, lấy giá mới và lưu lại đầy đủ.
 Đạt khi: `git status` sạch và `dvc status -c` báo `in sync`.
@@ -179,7 +181,7 @@ Mục 1 rồi mục 2.
 
 </details>
 
-**Bài 2. Lên model mới rồi rollback.** Train, cho version mới làm champion, dự đoán, rồi quay về champion cũ.
+**Bài 2. Lên model mới rồi rollback.** Train, đưa version mới qua gate, cho nó làm champion, dự đoán, rồi quay về champion cũ.
 Đạt khi: trên MLflow, nhãn `@champion` nằm lại ở version cũ.
 
 <details><summary>Đáp án</summary>
@@ -232,14 +234,39 @@ Mục 7. Dữ liệu lúc đó đến ngày 23/12/2026.
 
 </details>
 
+**Bài 6. Model hỏng mà điểm vẫn đẹp.** Giả lập lỗi đơn vị: từ năm 2026, tăng 5% bị ghi thành tăng 500%.
+
+```sh
+uv run python -c "
+import pandas as pd
+p = 'data/features/target.parquet'
+d = pd.read_parquet(p); d.loc[d.date >= '2026-01-01', 'target'] *= 100; d.to_parquet(p)"
+```
+
+Train trên dữ liệu đó, đưa qua gate, rồi thử `promote`. So `rank_ic` của version này với champion trên MLflow. Xong thì khôi phục dữ liệu.
+Đạt khi: `promote` bị từ chối, champion không đổi, và `dvc status` báo `up to date`.
+
+<details><summary>Đáp án</summary>
+
+`rank_ic` vẫn là 0,0417, vì kỳ thi 2022–2025 không có dòng nào bị sửa. Gate trượt ở `remembers` và `possible predictions`: model đoán từ −232% đến +149%.
+
+Khôi phục bằng lệnh dưới. Phải có `--force` vì DVC không tự ý ghi đè file bạn đã sửa.
+
+```sh
+uv run dvc checkout --force data/features/target.parquet
+```
+
+</details>
+
 ## Thông báo hay gặp
 
 | Thông báo | Nghĩa là gì | Cách xử lý |
 |---|---|---|
 | `stock-prediction: command not found` | Thiếu `uv run` | Thêm `uv run` ở đầu |
 | `the code has uncommitted changes...` | `train` từ chối vì code chưa commit | `git status`, rồi commit hoặc `git restore` |
+| `version N has not passed the gate` | `promote` từ chối vì version chưa kiểm tra hoặc đã trượt | Chạy `gate --version N` và đọc dòng `FAIL` |
 | `Retrying (Retry(total=...` lặp lại mãi | Không gọi được MLflow server | `Ctrl+C`, bật Docker rồi chạy `./bootstrap/up.sh` trong repo gitops |
-| `Registered model alias champion not found` | Server chưa có champion | `train` rồi `promote` |
+| `Registered model alias champion not found` | Server chưa có champion | `train`, `gate` rồi `promote` |
 | `didn't change, skipping` | Đầu vào không đổi nên DVC bỏ qua bước đó | Không cần làm gì |
 | `DNSE_API_KEY and DNSE_API_SECRET must be set...` | Không tìm thấy key DNSE | Kiểm tra `~/.config/stock-prediction/dnse.env` |
 | `Unable to locate credentials` | DVC chưa có key của R2 | Xem phần R2 trong [dvc.md](dvc.md) |

@@ -81,9 +81,11 @@ def test_register_promote_predict_and_roll_back(data: pd.DataFrame, name: str) -
     assert not np.allclose(expected(first), expected(second))
     with pytest.raises(mlflow.MlflowException, match="champion"):
         registry.predict_with_champion(latest)
+    with pytest.raises(registry.GateNotPassedError, match="gate --version 1"):
+        registry.promote(1)
     # promote 1, move on to 2, roll back to 1
     for version, previous, params in ((1, None, first), (2, 1, second), (1, 2, first)):
-        assert registry.promote(version) == previous
+        assert registry.promote(version, skip_gate=True) == previous
         predictions = registry.predict_with_champion(latest)
         assert list(predictions.columns) == ["date", "symbol", "prediction", "model_version"]
         np.testing.assert_allclose(predictions["prediction"], expected(params))
@@ -102,8 +104,9 @@ def test_register_promote_predict_and_roll_back(data: pd.DataFrame, name: str) -
     assert run.data.params["train_end"] == str(DAYS[-1].date())
     assert run.data.tags["features_md5"] == "abc"
     assert {"mae", "direction", "rank_ic"} <= set(run.data.metrics)
-    with pytest.raises(mlflow.MlflowException):
-        registry.promote(3)
+    for skip_gate in (False, True):
+        with pytest.raises(mlflow.MlflowException):
+            registry.promote(3, skip_gate=skip_gate)
     with pytest.raises(mlflow.MlflowException, match="schema"):
         registry.predict_with_champion(latest.assign(rsi_14="high"))
 
@@ -124,7 +127,7 @@ def test_sessions_after_the_test_period_change_the_model_but_not_its_score(
         run_id = client.get_model_version(registry.MODEL_NAME, str(version)).run_id
         assert run_id is not None
         scores.append(client.get_run(run_id).data.metrics)
-        registry.promote(version)
+        registry.promote(version, skip_gate=True)
         predictions.append(registry.predict_with_champion(latest)["prediction"])
 
     assert scores[0] == scores[1]

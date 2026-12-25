@@ -187,13 +187,14 @@ def test_features_writes_features_and_target(
     assert "target: 285 rows" in caplog.text
 
 
-def write_features_and_target(folder: Path, start: str = "2024-07-01") -> None:
+def write_features_and_target(folder: Path, start: str = "2024-07-01", signal: float = 0.0) -> None:
     rng = np.random.default_rng(0)
     days = pd.bdate_range(start, "2026-03-31")
     index = pd.MultiIndex.from_product([["AAA", "BBB", "CCC"], days], names=["symbol", "date"])
     values = rng.normal(0, 1, (len(index), len(FEATURES)))
     features = pd.DataFrame(values, index=index, columns=list(FEATURES)).reset_index()
-    target = features[["symbol", "date"]].assign(target=rng.normal(0, 0.03, len(features)))
+    noise = rng.normal(0, 0.03, len(features))
+    target = features[["symbol", "date"]].assign(target=signal * features["ret_5"] + noise)
     features.to_parquet(folder / "features.parquet")
     # as from build_target: the last sessions have no target yet
     target[target["date"] < days[-5]].to_parquet(folder / "target.parquet")
@@ -298,16 +299,17 @@ def test_tune_rewrites_only_its_own_section(
 
 @pytest.mark.parametrize("model", ["ridge", "lightgbm"])
 @pytest.mark.usefixtures("params_file")
-def test_train_promote_and_predict(
+def test_train_gate_promote_and_predict(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, model: str
 ) -> None:
     caplog.set_level(logging.INFO)
-    write_features_and_target(tmp_path)
+    write_features_and_target(tmp_path, signal=0.01)
     (tmp_path / "universe.yaml").write_text(UNIVERSE, encoding="utf-8")
     monkeypatch.chdir(tmp_path)
     git_dirty = "true"
     monkeypatch.setattr(
-        "stock_prediction.registry.version_tags", lambda files: {"git_dirty": git_dirty}
+        "stock_prediction.registry.version_tags",
+        lambda files: {"git_dirty": git_dirty, "mlflow.source.git.commit": "0123456789"},
     )
 
     def run(*argv: str) -> None:
@@ -319,13 +321,53 @@ def test_train_promote_and_predict(
     assert "uncommitted changes" in caplog.text
     git_dirty = "false"
     run("train", "--features-dir", ".", "--model", model)
+    with pytest.raises(SystemExit, match="1"):
+        run("promote", "--version", "1")
+    assert "stock-prediction gate --version 1" in caplog.text
+    run("gate", "--version", "1", "--features-dir", ".")
     run("promote", "--version", "1")
     run("predict", "--features-dir", ".", "--universe", "universe.yaml", "--output-dir", "out")
 
     assert "registered vn30-return-5d version 1" in caplog.text
+    assert "PASS  traceable               commit 0123456, git_dirty false" in caplog.text
+    assert "version 1 passed the gate" in caplog.text
     assert "champion: version none -> 1" in caplog.text
     # named after the last session, with only the members of the index on that day
     predictions = pd.read_parquet("out/2026-03-31.parquet")
     assert set(predictions["symbol"]) == {"AAA", "CCC"}
     assert predictions["prediction"].is_monotonic_decreasing
     assert (predictions["model_version"] == 1).all()
+
+
+@pytest.mark.usefixtures("params_file")
+def test_a_version_that_fails_the_gate_is_promoted_only_when_skipping_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO)
+    write_features_and_target(tmp_path, signal=0.01)
+    target = pd.read_parquet(tmp_path / "target.parquet")
+    # in percent instead of a fraction: the same ranking, impossible returns
+    target.assign(target=100 * target["target"]).to_parquet(tmp_path / "target.parquet")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "stock_prediction.registry.version_tags",
+        lambda files: {"git_dirty": "false", "mlflow.source.git.commit": "0123456789"},
+    )
+
+    def run(*argv: str) -> None:
+        monkeypatch.setattr("sys.argv", ["prog", *argv])
+        cli.main()
+
+    run("train", "--features-dir", ".", "--model", "ridge")
+    for argv in (("gate", "--features-dir", "."), ("promote",)):
+        with pytest.raises(SystemExit) as exit_info:
+            run(*argv, "--version", "1")
+        assert exit_info.value.code == 1
+    run("promote", "--version", "1", "--skip-gate")
+
+    assert "FAIL  possible predictions" in caplog.text
+    errors = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+    assert errors[0] == "version 1 failed the gate: possible predictions"
+    assert "verdict: failed" in errors[1]
+    assert "skipped the gate for version 1" in caplog.text
+    assert "champion: version none -> 1" in caplog.text
