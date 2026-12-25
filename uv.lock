@@ -2489,6 +2489,9 @@ dev = [
     { name = "ruff" },
     { name = "types-pyyaml" },
 ]
+dvc = [
+    { name = "dvc", extra = ["s3"] },
+]
 
 [package.metadata]
 requires-dist = [
@@ -2517,6 +2520,7 @@ dev = [
     { name = "ruff", specifier = ">=0.17.8" },
     { name = "types-pyyaml", specifier = ">=6.0.12.20261223" },
 ]
+dvc = [{ name = "dvc", extras = ["s3"], specifier = ">=3.67.1" }]
 
 [[package]]
 name = "tabulate"

@@ -23,8 +23,9 @@ dependencies = [
 stock-prediction = "stock_prediction.cli:main"
 
 [dependency-groups]
+dvc = ["dvc[s3]>=3.67.1"]
 dev = [
-    "dvc[s3]>=3.67.1",
+    { include-group = "dvc" },
     "mypy>=2.5",
     "pandas-stubs>=3.1.2.261202",
     "pre-commit>=4.7",

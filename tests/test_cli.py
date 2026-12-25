@@ -438,7 +438,8 @@ def test_train_gate_promote_and_predict(
         run("train", "--features-dir", ".")
     assert "uncommitted changes" in caplog.text
     git_dirty = "false"
-    run("train", "--features-dir", ".", "--model", model)
+    run("train", "--features-dir", ".", "--model", model, "--version-file", "version")
+    assert Path("version").read_text(encoding="utf-8") == "1"
     with pytest.raises(SystemExit, match="1"):
         run("promote", "--version", "1")
     assert "stock-prediction gate --version 1" in caplog.text

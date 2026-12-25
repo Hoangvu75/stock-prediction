@@ -67,8 +67,13 @@ jobs:
     permissions:
       contents: read
       packages: write # only the push to main uses it
+    strategy:
+      matrix:
+        include:
+          - {variant: app, suffix: ""}
+          - {variant: training, suffix: -training}
     env:
-      IMAGE: ghcr.io/hoangvu75/stock-prediction:${{ github.sha }}
+      IMAGE: ghcr.io/hoangvu75/stock-prediction:${{ github.sha }}${{ matrix.suffix }}
       TRIVY_VERSION: 0.77.0
       TRIVY_SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
     steps:
@@ -80,13 +85,17 @@ jobs:
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          build-args: GIT_COMMIT=${{ github.sha }}
+          build-args: |
+            GIT_COMMIT=${{ github.sha }}
+            VARIANT=${{ matrix.variant }}
           tags: ${{ env.IMAGE }}
           load: true
           provenance: false
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=${{ matrix.variant }}
+          cache-to: type=gha,scope=${{ matrix.variant }},mode=max
       - run: tests/image.sh "$IMAGE" "$GITHUB_SHA"
+      - if: matrix.variant == 'training'
+        run: tests/image-training.sh "$IMAGE"
       - name: Install Trivy
         run: |
           curl -fsSL -o trivy.tar.gz \
