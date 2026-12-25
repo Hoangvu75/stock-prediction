@@ -8,7 +8,7 @@ import mlflow
 import pandas as pd
 from mlflow.models import ModelSignature, infer_signature
 
-from stock_prediction.evaluation import usable_sessions, walk_forward
+from stock_prediction.evaluation import walk_forward
 from stock_prediction.features import FEATURES
 from stock_prediction.models import LightGbmModel, LinearModel, Model
 from stock_prediction.tracking import log_scores, version_tags
@@ -58,7 +58,11 @@ def _register(model: Model, signature: ModelSignature) -> int:
 def train_and_register(
     data: pd.DataFrame, files: list[Path], name: str, make_model: Callable[[], Model]
 ) -> int:
-    """Score the model, fit it on everything before the holdout and register it as a version."""
+    """Score this way of training on the test period, then fit on every row and register that model.
+
+    The score belongs to the recipe, not to the registered model: that one has also learned from the
+    test period and the holdout, so no session is left that could score it fairly.
+    """
     tags = version_tags(files)
     if tags["git_dirty"] == "true":
         raise UncommittedCodeError(
@@ -66,18 +70,17 @@ def train_and_register(
             "commit them first"
         )
     predictions = walk_forward(data, {name: make_model})
-    train = data[data["date"].isin(usable_sessions(pd.DatetimeIndex(data["date"].unique())))]
     model = make_model()
-    model.fit(train, train["target"])
+    model.fit(data, data["target"])
 
     mlflow.set_experiment(EXPERIMENT)
     with mlflow.start_run(run_name=name, tags=tags):
         log_scores(name, model.params, predictions)
         mlflow.log_params(
-            {"train_start": train["date"].min().date(), "train_end": train["date"].max().date()}
+            {"train_start": data["date"].min().date(), "train_end": data["date"].max().date()}
         )
         # With a signature the model rejects input with missing columns or wrong types
-        example = train.head()
+        example = data.head()
         return _register(model, infer_signature(example[list(FEATURES)], model.predict(example)))
 
 

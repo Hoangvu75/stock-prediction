@@ -24,6 +24,25 @@ uv run stock-prediction evaluate
 
 Code: [evaluation.py](../../src/stock_prediction/evaluation.py) và [models.py](../../src/stock_prediction/models.py).
 
+## Chấm công thức, nhưng dùng model đã học hết
+
+Lệnh `train` làm hai việc, mỗi việc dùng một lượng dữ liệu khác nhau:
+
+| Việc | Học đến đâu | Để làm gì |
+|---|---|---|
+| 1. Chấm điểm | Chỉ những gì có trước mỗi kỳ thi, 2022–2025 | Biết **cách làm** này tốt đến đâu |
+| 2. Tạo model để dùng | Phiên mới nhất đã biết đáp án | Dự đoán tuần tới |
+
+Giống một quán phở. Ban giám khảo nếm thử để chấm **công thức**. Đạt rồi, quán nấu nồi mới để bán, cũng công thức đó nhưng với nguyên liệu mua sáng nay. Không ai bán lại nồi đã đem đi thi.
+
+"Công thức" ở đây là code, các feature và `params.yaml`. "Nguyên liệu" là dữ liệu giá.
+
+**Điểm không chấm cho chính model đem dùng.** Model đó đã học cả 2022–2025 lẫn 2026, nên không còn đề nào nó chưa xem. Cho nó thi lại 2022–2025 thì điểm sẽ cao giả, như ở [bài 3 của Optuna](optuna.md#tự-thực-hành).
+
+**Vì sao không học được đến hôm nay?** Đáp án của một phiên là giá sau đó 5 phiên. Ngày 25/12/2026, phiên mới nhất có đáp án là 18/12: FPT đóng cửa 47.050, và 5 phiên sau, tức hôm 25/12, là 47.100. Đáp án của phiên 21/12 thì phải chờ thêm một phiên nữa.
+
+**Hệ quả:** train lại với cùng công thức thì điểm **không đổi**, dù model đã khác. Muốn biết model mới học thêm được gì, xem `train_end` trên MLflow. Điểm chỉ đổi khi bạn đổi công thức.
+
 ## Kết quả (2026-12-24)
 
 | Model | Cách đoán | Sai số (MAE) | Đúng chiều | Rank IC |

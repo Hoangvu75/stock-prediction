@@ -109,7 +109,7 @@ train ──> version 2 <── alias champion <── predict
 
 | Lệnh | Làm gì |
 |---|---|
-| `uv run stock-prediction train` | Chấm điểm bằng walk-forward, train trên mọi dữ liệu trước 2026, đăng ký thành version mới. Mặc định là LightGBM; thêm `--model ridge` để train Ridge |
+| `uv run stock-prediction train` | Chấm điểm bằng walk-forward trên 2022–2025, sau đó train trên **mọi** dữ liệu đã có đáp án, đăng ký thành version mới ([vì sao](evaluation.md#chấm-công-thức-nhưng-dùng-model-đã-học-hết)). Mặc định là LightGBM; thêm `--model ridge` để train Ridge |
 | `uv run stock-prediction promote --version 1` | Chuyển alias `champion` sang version 1 |
 | `uv run stock-prediction predict` | Dự đoán 5 phiên tới cho rổ VN30 bằng champion, ghi vào `data/predictions/` |
 
