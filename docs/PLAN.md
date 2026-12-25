@@ -1,6 +1,6 @@
 # Stock Prediction MLOps: kế hoạch
 
-Cập nhật: 2026-12-24. Trạng thái: **Phase 1 xong, đang làm Phase 2**.
+Cập nhật: 2026-12-25. Trạng thái: **Phase 1 xong, đang làm Phase 2**.
 
 ## 1. Mục tiêu
 
@@ -122,7 +122,7 @@ Phiên bản được kiểm tra ngày 2026-12-23; khi cài sẽ pin version c�
 
 ### Mọi object storage đều ở Cloudflare R2
 
-DVC, artifact của MLflow, giá và feature hằng ngày, về sau cả backup Postgres đều nằm ở R2, mỗi loại một bucket riêng tư. Trong cluster không cài object storage nào.
+DVC, artifact của MLflow, giá và feature hằng ngày, backup Postgres đều nằm ở R2, mỗi loại một bucket riêng tư. Trong cluster không cài object storage nào.
 
 - **Được:** tốn ít RAM hơn, không phải tự vận hành storage, xóa cluster dựng lại thì dữ liệu vẫn còn.
 - **Mất:** cluster phải có internet mới đọc và ghi được dữ liệu.
@@ -245,9 +245,9 @@ Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính,
 
 - Kyverno, ký image bằng cosign, CiliumNetworkPolicy (quan sát bằng Hubble), RBAC tối thiểu, securityContext.
 - Vault cấp tài khoản Postgres động, có thời hạn, thay cho mật khẩu cố định.
-- HPA/PDB, load test bằng k6, backup Postgres lên R2 và restore.
+- HPA/PDB, load test bằng k6.
 - Runbook, model card.
-- **Xong khi:** image chưa ký bị từ chối; restore được Postgres từ backup; xóa pod bất kỳ mà API vẫn chạy.
+- **Xong khi:** image chưa ký bị từ chối; xóa pod bất kỳ mà API vẫn chạy.
 
 **Đến đây đã là một project hoàn chỉnh để đưa vào portfolio. Phase 7 và 8 là mở rộng.**
 
@@ -311,4 +311,5 @@ Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính,
 - 2026-12-24: Phase 2, phần 2. cert-manager, Vault (Raft, TLS bằng CA nội bộ) và Vault Secrets Operator. Mỗi namespace chỉ đọc được `secret/<namespace>/*`. `./bootstrap/up.sh` lo cả init lẫn unseal, và chạy lại sau mỗi lần bật máy.
 - 2026-12-24: giữ CloudNativePG, không dùng database của Cloudflare: D1 không chạy được với MLflow, còn PlanetScale Postgres mua qua Cloudflare thì mất phí. Database sẽ được backup lên R2.
 - 2026-12-25: Terraform chạy trong GitHub Actions: `plan` trong PR, `apply` khi merge, kiểm tra lệch mỗi sáng. Pipeline không bao giờ xóa tài nguyên. PR chỉ có token chỉ-đọc, vì repo public.
-- 2026-12-25: Phase 2, phần 3. MLflow chạy trên cluster, với PostgreSQL (CloudNativePG) và bucket R2 thật. Còn thiếu backup database. Token R2 của MLflow đang đọc được cả các bucket khác, sẽ giới hạn lại sau.
+- 2026-12-25: Phase 2, phần 3. MLflow chạy trên cluster, với PostgreSQL (CloudNativePG) và bucket R2 thật. Token R2 của MLflow đang đọc được cả các bucket khác, sẽ giới hạn lại sau.
+- 2026-12-25: Phase 2, phần 4. Database của MLflow được backup lên bucket `stock-prediction-postgres`: thay đổi lên R2 trong 5 phút, mỗi ngày một bản đầy đủ lúc 20:00, giữ 30 ngày. Đã thử trên cluster riêng: xóa cả cluster rồi restore về một thời điểm, run, phiên bản và `champion` đều đúng. Khi backup ngừng, Argo CD vẫn xanh, nên phần monitoring phải có cảnh báo `ContinuousArchiving`. Một Application dùng CRD của Application khác có thể sync trước và chỉ tự thử lại 5 lần; lần này qua ở lần cuối, nên phần sau cần đặt `retry` rõ ràng.
