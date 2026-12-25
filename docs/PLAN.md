@@ -310,3 +310,5 @@ Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính,
 - 2026-12-24: Phase 2, phần 1. Dựng cluster bằng một lệnh `./bootstrap/up.sh` trong repo gitops: kind, Gateway API, Cilium, Argo CD, rồi Argo CD quản lý lại tất cả. Xóa cluster rồi dựng lại mất khoảng 3 phút, tốn 1,4–2,1GB RAM.
 - 2026-12-24: Phase 2, phần 2. cert-manager, Vault (Raft, TLS bằng CA nội bộ) và Vault Secrets Operator. Mỗi namespace chỉ đọc được `secret/<namespace>/*`. `./bootstrap/up.sh` lo cả init lẫn unseal, và chạy lại sau mỗi lần bật máy.
 - 2026-12-24: giữ CloudNativePG, không dùng database của Cloudflare: D1 không chạy được với MLflow, còn PlanetScale Postgres mua qua Cloudflare thì mất phí. Database sẽ được backup lên R2.
+- 2026-12-25: Terraform chạy trong GitHub Actions: `plan` trong PR, `apply` khi merge, kiểm tra lệch mỗi sáng. Pipeline không bao giờ xóa tài nguyên. PR chỉ có token chỉ-đọc, vì repo public.
+- 2026-12-25: Phase 2, phần 3. MLflow chạy trên cluster, với PostgreSQL (CloudNativePG) và bucket R2 thật. Còn thiếu backup database. Token R2 của MLflow đang đọc được cả các bucket khác, sẽ giới hạn lại sau.
