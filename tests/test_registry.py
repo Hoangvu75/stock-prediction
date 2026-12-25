@@ -10,10 +10,8 @@ from stock_prediction import registry
 from stock_prediction.evaluation import HOLDOUT_START
 from stock_prediction.features import FEATURES
 from stock_prediction.models import LightGbmModel, LinearModel, ZeroReturn
-from stock_prediction.target import HORIZON
 
 DAYS = pd.bdate_range("2025-01-01", "2026-01-30")
-LAST_TRAINED = DAYS[DAYS < HOLDOUT_START][-HORIZON - 1]
 
 
 @pytest.fixture
@@ -67,19 +65,15 @@ VARIANTS: dict[str, tuple[type[LinearModel | LightGbmModel], list[dict[str, floa
 @pytest.mark.parametrize("name", VARIANTS)
 def test_register_promote_predict_and_roll_back(data: pd.DataFrame, name: str) -> None:
     model_class, (first, second), flavour = VARIANTS[name]
-    # A model that used the holdout, or a target ending in it, would be useless after this
-    changed = data.copy()
-    changed.loc[changed["date"] > LAST_TRAINED, ["target", *FEATURES]] = 1e6
     latest = data[data["date"] == DAYS[-1]]
-    trained_on = data[data["date"] <= LAST_TRAINED]
 
     def expected(params: dict[str, float]) -> np.ndarray:
         model = model_class(**params)
-        model.fit(trained_on, trained_on["target"])
+        model.fit(data, data["target"])
         return model.predict(latest)
 
     versions = [
-        registry.train_and_register(changed, [], name, partial(model_class, **params))
+        registry.train_and_register(data, [], name, partial(model_class, **params))
         for params in (first, second)
     ]
 
@@ -105,10 +99,33 @@ def test_register_promote_predict_and_roll_back(data: pd.DataFrame, name: str) -
     assert run.data.params["model"] == name
     for key, value in second.items():
         assert run.data.params[key] == str(value)
-    assert run.data.params["train_end"] == str(LAST_TRAINED.date())
+    assert run.data.params["train_end"] == str(DAYS[-1].date())
     assert run.data.tags["features_md5"] == "abc"
     assert {"mae", "direction", "rank_ic"} <= set(run.data.metrics)
     with pytest.raises(mlflow.MlflowException):
         registry.promote(3)
     with pytest.raises(mlflow.MlflowException, match="schema"):
         registry.predict_with_champion(latest.assign(rsi_14="high"))
+
+
+@pytest.mark.usefixtures("code_state")
+def test_sessions_after_the_test_period_change_the_model_but_not_its_score(
+    data: pd.DataFrame,
+) -> None:
+    changed = data.copy()
+    newest = changed["date"] >= HOLDOUT_START
+    changed.loc[newest, "target"] = -10 * changed.loc[newest, "ret_5"]
+    latest = data[data["date"] == DAYS[-1]]
+
+    scores, predictions = [], []
+    client = mlflow.MlflowClient()
+    for frame in (data, changed):
+        version = registry.train_and_register(frame, [], "ridge", LinearModel)
+        run_id = client.get_model_version(registry.MODEL_NAME, str(version)).run_id
+        assert run_id is not None
+        scores.append(client.get_run(run_id).data.metrics)
+        registry.promote(version)
+        predictions.append(registry.predict_with_champion(latest)["prediction"])
+
+    assert scores[0] == scores[1]
+    assert not np.allclose(predictions[0], predictions[1])

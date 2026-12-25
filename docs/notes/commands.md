@@ -61,10 +61,17 @@ So sánh trên trình duyệt:
 1. Mở <http://mlflow.localhost/#/models/vn30-return-5d>, xem version nào đang có nhãn `@champion`.
 2. Vào **Experiments** → `training`, tick run mới nhất và run của champion, bấm **Compare**.
 
-Chỉ promote khi:
+Có hai trường hợp:
 
-- `rank_ic` cao hơn, và `mae` không tệ đi rõ rệt.
-- `features_md5` và `first_test` của hai bên giống nhau. Khác dữ liệu hoặc khác kỳ thi thì so điểm không công bằng.
+| Bạn vừa làm gì | Điểm trên MLflow | Khi nào promote |
+|---|---|---|
+| Chỉ có thêm giá mới | `rank_ic` **giống hệt** bản cũ, vì công thức không đổi | `train_end` mới hơn |
+| Đổi code, feature hoặc `params.yaml` | `rank_ic` khác bản cũ | `rank_ic` cao hơn, và `mae` không tệ đi rõ rệt |
+
+- Chỉ thêm giá mới mà điểm lại đổi thì giá trong quá khứ đã bị sửa. Tìm hiểu lý do trước khi promote.
+- So điểm chỉ công bằng khi `first_test` và `last_test` của hai bên giống nhau.
+
+Vì sao điểm không đổi: [chấm công thức, dùng model đã học hết](evaluation.md#chấm-công-thức-nhưng-dùng-model-đã-học-hết).
 
 ```sh
 uv run stock-prediction promote --version N       # N là số version vừa tạo
