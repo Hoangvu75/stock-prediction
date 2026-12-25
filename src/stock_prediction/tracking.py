@@ -4,10 +4,10 @@ MLflow reads MLFLOW_TRACKING_URI; without it, runs go to mlflow.db in the workin
 """
 
 import hashlib
+import os
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-import git
 import mlflow
 import pandas as pd
 
@@ -18,11 +18,20 @@ from stock_prediction.target import HORIZON
 EXPERIMENT = "evaluation"
 
 
-def version_tags(files: list[Path]) -> dict[str, str]:
-    """Whether the code has uncommitted changes, and a hash of each data file."""
+def _code_tags() -> dict[str, str]:
+    # Set in the image, which CI builds from a clean checkout and which has no Git
+    if commit := os.environ.get("STOCK_PREDICTION_COMMIT"):
+        return {"git_dirty": "false", "mlflow.source.git.commit": commit}
+    import git
+
     # MLflow records the commit by itself, but not that the code differs from it
     repo = git.Repo(__file__, search_parent_directories=True)
-    tags = {"git_dirty": str(repo.is_dirty(untracked_files=True)).lower()}
+    return {"git_dirty": str(repo.is_dirty(untracked_files=True)).lower()}
+
+
+def version_tags(files: list[Path]) -> dict[str, str]:
+    """Which code runs, whether it has uncommitted changes, and a hash of each data file."""
+    tags = _code_tags()
     for file in files:
         # MLflow's own dataset digest covers only a sample of the rows. DVC identifies a file
         # by its MD5 too.

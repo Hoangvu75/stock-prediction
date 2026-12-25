@@ -77,3 +77,9 @@ def test_version_changes_with_any_single_value(tmp_path: Path) -> None:
 
     assert again == before
     assert version_tags([file])["features_md5"] != before["features_md5"]
+
+
+def test_the_image_says_which_commit_it_was_built_from(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("STOCK_PREDICTION_COMMIT", "0123456")
+
+    assert version_tags([]) == {"git_dirty": "false", "mlflow.source.git.commit": "0123456"}

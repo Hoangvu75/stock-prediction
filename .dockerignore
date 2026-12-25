@@ -1,0 +1,9 @@
+# Only what the image needs, so that data and secrets can never end up in it
+*
+!config
+!params.yaml
+!pyproject.toml
+!README.md
+!src
+!uv.lock
+**/__pycache__

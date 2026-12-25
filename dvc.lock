@@ -133,8 +133,8 @@ stages:
       isexec: true
     - path: src/stock_prediction/tracking.py
       hash: md5
-      md5: 52cc2c71fa996be1a861fcab03e402e8
-      size: 2597
+      md5: e139caf8b8c6d02d76a224301c408e28
+      size: 2902
       isexec: true
     - path: uv.lock
       hash: md5
