@@ -77,6 +77,18 @@ Prices are never committed. Git only holds their hashes (`*.dvc` and `dvc.lock`)
 Cloudflare R2 bucket. With access to it, `uv run dvc pull` restores the exact data of any commit. Without access, start
 with `ingest`, which downloads the latest prices. Yahoo data is for personal use only.
 
+## Container image
+
+Every merge to `main` publishes `ghcr.io/hoangvu75/stock-prediction`, tagged with the commit; the cluster uses it by
+digest. Before that, CI runs the whole pipeline on made-up prices inside the image and blocks vulnerabilities that have
+a fix. To do the same here:
+
+```sh
+commit=$(git rev-parse HEAD)
+docker build --build-arg GIT_COMMIT="$commit" --tag stock-prediction .
+tests/image.sh stock-prediction "$commit"
+```
+
 ## Repositories
 
 | Repository | Contents |
