@@ -1,6 +1,6 @@
 # Stock Prediction MLOps: kế hoạch
 
-Cập nhật: 2026-12-25. Trạng thái: **Phase 1 và Phase 2 xong, tiếp theo là Phase 3**.
+Cập nhật: 2026-12-25. Trạng thái: **đang ở Phase 3, phần 2 trên 6**. Xem [bảng tiến độ](#đang-ở-đâu).
 
 ## 1. Mục tiêu
 
@@ -157,6 +157,22 @@ i5-12400F (6 nhân/12 luồng), 32GB RAM, RTX 4070 SUPER, ổ C trống khoảng
 
 Mỗi phase chỉ xong khi đạt hết điều kiện ở mục "Xong khi".
 
+### Đang ở đâu
+
+| Phase | Kết quả khi xong | Trạng thái |
+|---|---|---|
+| 0. Nền tảng dev | Repo, test, CI | ✅ 2026-12-23 |
+| 1. ML chạy ở local | Từ giá thô đến dự đoán, bằng lệnh gõ tay | ✅ 2026-12-24 |
+| 2. Platform bằng GitOps | Cluster có sẵn MLflow, Vault, backup, monitoring | ✅ 2026-12-25 |
+| **3. Pipeline trong cluster** | **Các lệnh của Phase 1 tự chạy theo lịch** | **Đang làm phần 2 trên 6** |
+| 4. Serving | API trả dự đoán, đổi model bằng pull request | |
+| 5. Giám sát và train lại | Biết khi nào model xuống phong độ | |
+| 6. Hardening | Image có chữ ký, quyền tối thiểu, load test | |
+| 7. Feast (mở rộng) | Feature store | |
+| 8. RAG (mở rộng) | Giải thích biến động bằng tin tức | |
+
+Đến phase nào thì phase đó được chia thành từng phần nhỏ, mỗi phần một pull request.
+
 ### Cách học công cụ mới
 
 Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính, ghi chú ngắn. Phần MLOps thì học kỹ và có bài thực hành.
@@ -205,28 +221,53 @@ Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính,
 
 - Script bootstrap: kind (tắt CNI mặc định và kube-proxy) → Gateway API CRD → Cilium → Argo CD. Cilium phải có trước vì không có CNI thì pod Argo CD không chạy được; sau đó Argo CD nhận quản lý luôn Cilium. ✅
 - Phần còn lại đi qua Git, theo sync wave: cert-manager, Vault + VSO, CloudNativePG, MLflow, kube-prometheus-stack, metrics-server. ✅
-- Cilium Gateway chạy chế độ `hostNetwork`, map port ra Windows qua `extraPortMappings` của kind. Dùng chung một Gateway, vì ở chế độ này mỗi Gateway chiếm một port.
-- Vault chạy 1 replica, lưu bằng Raft. Script lo việc init, unseal và nạp secret ban đầu; unseal key và root token để ngoài Git.
+- Cilium Gateway chạy chế độ `hostNetwork`, map port ra Windows qua `extraPortMappings` của kind. Dùng chung một Gateway, vì ở chế độ này mỗi Gateway chiếm một port. ✅
+- Vault chạy 1 replica, lưu bằng Raft. Script lo việc init, unseal và nạp secret ban đầu; unseal key và root token để ngoài Git. ✅
 - Bucket R2 cho artifact của MLflow, tạo trong repo Terraform. ✅
-- Credential của R2 lấy từ Vault, mỗi ứng dụng một token chỉ đọc/ghi bucket của nó, kể cả DVC. Token admin đang dùng ở local không đưa vào cluster.
+- Credential của R2 lấy từ Vault, mỗi ứng dụng một token. Token admin đang dùng ở local không đưa vào cluster. ✅ Token của MLflow còn đọc được bucket khác, sẽ giới hạn ở Phase 6.
 - **Xong khi:** xóa cluster rồi dựng lại bằng một script + Argo CD; MLflow lưu được artifact vào R2; không có secret nào trong Git. ✅
 - **Lưu ý:** Vault bị khóa (sealed) mỗi lần pod restart, tức là mỗi lần bật lại máy phải chạy script unseal. Production thường dùng auto-unseal qua KMS của cloud.
 
 ### Phase 3: Pipeline trong cluster
 
-- Đóng gói các bước thành image, CI build, scan và push theo digest.
-- WorkflowTemplate + CronWorkflow: luồng hằng ngày (ingest, predict) và hằng tuần (train). Đặt timezone `Asia/Ho_Chi_Minh`, tự bỏ qua ngày nghỉ.
-- Giá và feature hằng ngày ghi vào một bucket R2 riêng.
-- Bước train đóng băng dữ liệu bằng DVC và đẩy Git tag.
-- So phiên mới nhất với một lịch giao dịch độc lập. DNSE có sẵn `GET /market/working-dates`, trả về các phiên từ hôm nay đến một năm tới. Lệnh `validate` không thấy được trường hợp mọi mã cùng thiếu một phiên.
-- Tách "học đến ngày nào" khỏi "chấm trên giai đoạn nào": model đưa vào dùng được học dữ liệu mới nhất, còn điểm vẫn chấm trên 2022–2025. Hiện cả hai cùng dừng ở cuối 2025.
-- Quality gate: tốt hơn baseline, không tệ hơn champion, đúng schema, đạt ngưỡng latency.
-- **Xong khi:** pipeline tự chạy theo lịch, backfill được một ngày bất kỳ, model kém bị gate chặn.
+**Mục tiêu:** những lệnh bạn đang tự gõ sẽ tự chạy trong cluster, đúng giờ, và tự dừng khi có gì đó sai.
+
+| Phần | Làm gì | Lệnh bạn đã biết | Trạng thái |
+|---|---|---|---|
+| 1. Model học dữ liệu mới nhất | Model đem dùng học đến phiên mới nhất đã có đáp án; điểm vẫn chấm trên 2022–2025 | `train` | ✅ |
+| 2. Quality gate | Kiểm tra version vừa train trước khi được làm `champion` | `gate` (mới), `promote` | Đang làm |
+| 3. Đóng gói | CI build image chứa code, scan lỗ hổng, push lên GHCR theo digest | không có | |
+| 4. Luồng hằng ngày | Chiều tối mỗi ngày giao dịch: tải giá, kiểm tra, tính feature, dự đoán | `ingest` → `validate` → `features` → `predict` | |
+| 5. Luồng hằng tuần | Cuối tuần: chụp lại dữ liệu, train, đưa qua gate | `dvc add`, `dvc push` → `train` → `gate` | |
+| 6. Chạy bù (backfill) | Máy tắt mấy ngày thì chạy lại đúng những ngày bị thiếu | `ingest --end`, `predict` | |
+
+Hết Phase 3, việc còn lại của bạn là đọc kết quả, xử lý khi pipeline dừng, và quyết định có `promote` hay không. Sang Phase 4, quyết định đó thành một pull request.
+
+**Phần 2, quality gate.** Gate trả lời ba câu hỏi về một version:
+
+- **Công thức có đủ tốt không?** Điểm phải cao hơn baseline và không kém `champion`.
+- **Chính model này có bị hỏng không?** Điểm chấm cho công thức, nên một model hỏng vẫn có thể mang điểm đẹp. Gate phải chạy thử chính nó: nhận đúng các cột, dự đoán ra số hợp lý.
+- **Có đủ mới và truy được nguồn gốc không?** Học đến ngày không cũ hơn `champion`, từ code đã commit.
+
+Không qua gate thì `promote` từ chối.
+
+**Phần 3, đóng gói.** Trong image không có thư mục `.git`, nên commit phải được ghi vào image lúc build. Nếu không, model train trong cluster sẽ không truy được về code.
+
+**Phần 4, luồng hằng ngày.**
+
+- Argo Workflows, lịch chạy theo giờ `Asia/Ho_Chi_Minh`, tự bỏ qua ngày nghỉ.
+- Giá và feature của từng ngày ghi vào một bucket R2 riêng, không qua DVC. Dự đoán ghi vào PostgreSQL.
+- So phiên mới nhất với lịch giao dịch của DNSE (`GET /market/working-dates`, trả về các phiên từ hôm nay đến một năm tới). Lệnh `validate` không thấy được trường hợp mọi mã cùng thiếu một phiên.
+
+**Phần 5, luồng hằng tuần.** Trước khi train, dữ liệu được đóng băng bằng DVC và gắn Git tag `data-YYYYMMDD`, để biết model nào học từ dữ liệu nào.
+
+**Xong khi:** pipeline tự chạy theo lịch, chạy bù được một ngày bất kỳ, model kém hoặc hỏng bị gate chặn.
 
 ### Phase 4: Serving và đưa model lên production
 
 - KServe InferenceService; FastAPI đứng trước, nhận mã cổ phiếu, lấy feature, gọi model, ghi log dự đoán.
 - Pipeline mở PR đổi model version: staging → smoke test → prod canary 10% → 100%.
+- Đo độ trễ của API trước khi nhận traffic thật. Việc này không nằm trong quality gate ở Phase 3, vì lúc đó chưa có API để đo.
 - **Xong khi:** đưa model mới lên và rollback chỉ bằng Git; canary chia traffic đúng tỉ lệ.
 - **Cần kiểm tra trước:** tài liệu KServe ghi MLflow runtime hỗ trợ MLflow 2, trong khi ta dùng MLflow 3; tài liệu cũng chưa nhất quán về version LightGBM. Hướng chính là lưu model ở định dạng LightGBM gốc và test với runtime LightGBM. Nếu không khớp thì viết `ServingRuntime` riêng.
 - **Đã thử trên máy này** (KServe 0.21.0, Cilium 1.20.6, Gateway API 1.6.3, K8s 1.35.0, model giả): canary 10% nhận 21/300 request, rollback và promote đều đúng, promote không restart pod canary. Ba điều rút ra:
@@ -246,6 +287,7 @@ Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính,
 
 - Kyverno, ký image bằng cosign, CiliumNetworkPolicy (quan sát bằng Hubble), RBAC tối thiểu, securityContext.
 - Vault cấp tài khoản Postgres động, có thời hạn, thay cho mật khẩu cố định.
+- Giới hạn lại token R2 của MLflow, chỉ còn bucket của nó.
 - HPA/PDB, load test bằng k6.
 - Runbook, model card.
 - **Xong khi:** image chưa ký bị từ chối; xóa pod bất kỳ mà API vẫn chạy.
@@ -315,3 +357,4 @@ Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính,
 - 2026-12-25: Phase 2, phần 3. MLflow chạy trên cluster, với PostgreSQL (CloudNativePG) và bucket R2 thật. Token R2 của MLflow đang đọc được cả các bucket khác, sẽ giới hạn lại sau.
 - 2026-12-25: Phase 2, phần 4. Database của MLflow được backup lên bucket `stock-prediction-postgres`: thay đổi lên R2 trong 5 phút, mỗi ngày một bản đầy đủ lúc 20:00, giữ 30 ngày. Đã thử trên cluster riêng: xóa cả cluster rồi restore về một thời điểm, run, phiên bản và `champion` đều đúng. Khi backup ngừng, Argo CD vẫn xanh, nên phần monitoring phải có cảnh báo `ContinuousArchiving`. Một Application dùng CRD của Application khác có thể sync trước và chỉ tự thử lại 5 lần; lần này qua ở lần cuối, nên phần sau cần đặt `retry` rõ ràng.
 - 2026-12-25: Phase 2, phần 5. Monitoring: Prometheus, Alertmanager, Grafana (http://grafana.localhost, không cần đăng nhập) và metrics-server. Có cảnh báo riêng khi Vault bị khóa, backup database ngừng hoặc quá cũ, ứng dụng lệch khỏi Git, chứng chỉ không được gia hạn; đã gây sự cố thật trên cluster riêng để thử. Cảnh báo chỉ hiện trong Grafana, chưa gửi đi đâu. Tốn thêm khoảng 0,7–0,9GB RAM. Mọi Application tự thử lại khoảng nửa giờ khi sync lỗi.
+- 2026-12-25: Phase 3, phần 1. Model đăng ký được học đến phiên mới nhất đã có đáp án (18/12/2026 thay vì 24/12/2025); điểm vẫn chấm trên 2022–2025. Vì vậy train lại với cùng công thức thì điểm không đổi, và điểm không phát hiện được một model hỏng. Quality gate phải kiểm tra chính model đó.

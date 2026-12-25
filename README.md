@@ -6,7 +6,7 @@ It runs on Kubernetes and is deployed entirely through GitOps.
 The model is deliberately simple. The focus is the system around it: data validation, versioning,
 automated training, canary releases, monitoring and retraining.
 
-> **Status:** Phase 1 is done: the pipeline runs locally from price ingestion to predictions, with a tuned LightGBM model in the MLflow registry. Next is the Kubernetes platform; nothing is deployed yet.
+> **Status:** Phases 1 and 2 are done: the pipeline runs locally from price ingestion to predictions, and a local Kubernetes cluster runs MLflow, Vault, database backups and monitoring through GitOps. Phase 3 is in progress: running the pipeline in the cluster.
 >
 > The model ranked stocks slightly better than chance on 2022–2025, but showed no skill in the final check on 2026 ([details](docs/notes/backtest.md), Vietnamese).
 >
@@ -21,7 +21,7 @@ automated training, canary releases, monitoring and retraining.
 3. One shared package computes the features.
 4. Batch predictions go to PostgreSQL.
 5. Every week, or when drift is detected, training runs on a dataset that DVC freezes in Cloudflare R2.
-6. A model that passes the quality gate is registered in MLflow.
+6. MLflow registers every trained model. Only one that passes the quality gate may go further.
 7. The pipeline opens a pull request with the new model version. It never deploys by itself.
 8. After the merge, Argo CD rolls the model out on KServe, first to 10% of requests.
 9. Users call the API, which reads the latest features from PostgreSQL and logs each prediction there.
