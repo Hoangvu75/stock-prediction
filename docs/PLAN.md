@@ -1,6 +1,6 @@
 # Stock Prediction MLOps: kế hoạch
 
-Cập nhật: 2026-12-25. Trạng thái: **đang ở Phase 3, phần 5 trên 6**. Xem [bảng tiến độ](#đang-ở-đâu).
+Cập nhật: 2026-12-26. Trạng thái: **đang ở Phase 3, phần 6 trên 6**. Xem [bảng tiến độ](#đang-ở-đâu).
 
 ## 1. Mục tiêu
 
@@ -164,7 +164,7 @@ Mỗi phase chỉ xong khi đạt hết điều kiện ở mục "Xong khi".
 | 0. Nền tảng dev | Repo, test, CI | ✅ 2026-12-23 |
 | 1. ML chạy ở local | Từ giá thô đến dự đoán, bằng lệnh gõ tay | ✅ 2026-12-24 |
 | 2. Platform bằng GitOps | Cluster có sẵn MLflow, Vault, backup, monitoring | ✅ 2026-12-25 |
-| **3. Pipeline trong cluster** | **Các lệnh của Phase 1 tự chạy theo lịch** | **Xong 4 trên 6 phần** |
+| **3. Pipeline trong cluster** | **Các lệnh của Phase 1 tự chạy theo lịch** | **Xong 5 trên 6 phần** |
 | 4. Serving | API trả dự đoán, đổi model bằng pull request | |
 | 5. Giám sát và train lại | Biết khi nào model xuống phong độ | |
 | 6. Hardening | Image có chữ ký, quyền tối thiểu, load test | |
@@ -238,7 +238,7 @@ Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính,
 | 2. Quality gate | Kiểm tra version vừa train trước khi được làm `champion` | `gate` (mới), `promote` | ✅ |
 | 3. Đóng gói | CI build image chứa code, scan lỗ hổng, push lên GHCR theo digest | không có | ✅ |
 | 4. Luồng hằng ngày | Chiều tối mỗi ngày giao dịch: tải giá, kiểm tra, tính feature, dự đoán | `ingest` → `validate` → `features` → `predict` | ✅ |
-| 5. Luồng hằng tuần | Cuối tuần: chụp lại dữ liệu, train, đưa qua gate | `dvc add`, `dvc push` → `train` → `gate` | |
+| 5. Luồng hằng tuần | Cuối tuần: chụp lại dữ liệu, train, đưa qua gate | `dvc add`, `dvc push` → `train` → `gate` | ✅ |
 | 6. Chạy bù (backfill) | Máy tắt mấy ngày thì chạy lại đúng những ngày bị thiếu | `ingest --end`, `predict` | |
 
 Hết Phase 3, việc còn lại của bạn là đọc kết quả, xử lý khi pipeline dừng, và quyết định có `promote` hay không. Sang Phase 4, quyết định đó thành một pull request.
@@ -261,7 +261,13 @@ Không qua gate thì `promote` từ chối. Ghi chú: [notes/quality-gate.md](no
 
 Ghi chú: [notes/daily-pipeline.md](notes/daily-pipeline.md).
 
-**Phần 5, luồng hằng tuần.** Trước khi train, dữ liệu được đóng băng bằng DVC và gắn Git tag `data-YYYYMMDD`, để biết model nào học từ dữ liệu nào.
+**Phần 5, luồng hằng tuần.**
+
+- 9:00 sáng thứ Bảy. Trước khi train, dữ liệu được cất vào R2 bằng DVC, còn hash của nó nằm trong một commit riêng có tag `data-<ngày>-<commit>`. Commit này không nằm trên `main`. MLflow ghi nó vào model, nên từ model tìm lại được cả code lẫn dữ liệu.
+- Pipeline dừng ở `gate`. `promote` vẫn do bạn quyết định.
+- Các bước này cần Git và DVC, nên chạy bằng một image thứ hai, build từ cùng một Dockerfile. Image dùng để dự đoán không phải mang theo chúng.
+
+Ghi chú: [notes/weekly-pipeline.md](notes/weekly-pipeline.md).
 
 **Xong khi:** pipeline tự chạy theo lịch, chạy bù được một ngày bất kỳ, model kém hoặc hỏng bị gate chặn.
 
@@ -291,6 +297,7 @@ Ghi chú: [notes/daily-pipeline.md](notes/daily-pipeline.md).
 - Kyverno, ký image bằng cosign, CiliumNetworkPolicy (quan sát bằng Hubble), RBAC tối thiểu, securityContext.
 - Vault cấp tài khoản Postgres động, có thời hạn, thay cho mật khẩu cố định.
 - Giới hạn lại token R2 của MLflow, chỉ còn bucket của nó.
+- Thay deploy key của pipeline hằng tuần. GitHub coi nó ngang quyền admin, nên nó vẫn thêm được commit vào `main`; hiện chỉ chặn được việc xóa và ghi đè. Cách sửa: GitHub App, hoặc đẩy tag sang một repo riêng.
 - HPA/PDB, load test bằng k6.
 - Runbook, model card.
 - **Xong khi:** image chưa ký bị từ chối; xóa pod bất kỳ mà API vẫn chạy.
@@ -364,3 +371,4 @@ Ghi chú: [notes/daily-pipeline.md](notes/daily-pipeline.md).
 - 2026-12-25: Phase 3, phần 2. Lệnh `gate` kiểm tra bảy điều trước khi một version được làm `champion`; `promote` từ chối version chưa đạt. Thử với dữ liệu thật: model học từ đáp án sai đơn vị vẫn có Rank IC 0,0417 như model khỏe, nhưng bị chặn vì đoán từ −232% đến +149%. Không so thứ hạng dự đoán với `champion` như dự định, vì đổi công thức thì thứ hạng khác đi là bình thường.
 - 2026-12-25: Phase 3, phần 3. CI build image, chạy trọn pipeline bằng giá giả trong image đó, quét lỗ hổng bằng Trivy, rồi push lên GHCR khi merge. Commit được ghi vào image lúc build. `predict` chạy từ image cho kết quả giống hệt chạy ở local. Trivy chỉ chặn lỗ hổng đã có bản vá; hiện còn 54 lỗ hổng mức cao chưa có bản vá, gần hết thuộc hệ điều hành Debian.
 - 2026-12-25: Phase 3, phần 4. Pipeline hằng ngày chạy trên cluster, cho ra đúng dự đoán của lệnh gõ tay, khớp cả 30 mã. Lần chạy đầu dừng ở bước cuối vì token R2 chỉ có quyền đọc; sửa quyền xong thì bước đó tự thử lại và thành công. Hai lỗi chỉ lộ ra khi chạy thử: Argo CD báo `Synced` nhưng không nhận ra thay đổi trong workflow khi dùng `ServerSideApply`, và Argo Workflows phải hỏi registry nếu manifest không ghi rõ `command`. Tối hôm đó giá SAB trong quá khứ bị tính lại, đúng lý do phải tải lại toàn bộ lịch sử mỗi ngày.
+- 2026-12-26: Phase 3, phần 5. Pipeline hằng tuần chạy trên cluster, cho ra version 5 và đạt gate. Dựng lại model chỉ từ tag dữ liệu thì được file giống hệt từng byte. `rank_ic` là 0,0398 thay vì 0,0417 dù không đổi công thức: SAB chia cổ tức nên lịch sử giá bị nhân lại, và chỉ phần làm tròn cũng đủ làm cây quyết định khác đi. Thử 120 lần chia cổ tức ngẫu nhiên, điểm lệch khoảng 0,0017 mỗi lần, nên giữ mức cho phép 0,005 của gate.

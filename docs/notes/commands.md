@@ -18,8 +18,9 @@ MLflow chạy trên cluster, nên máy phải bật cluster và đặt biến `M
 | [6. Thử một ý tưởng](#6-thử-một-ý-tưởng) | nhánh mới → sửa → `dvc repro` → `dvc metrics diff` |
 | [7. Model này từ đâu ra?](#7-model-này-từ-đâu-ra) | MLflow → commit → `git switch --detach` → `dvc pull` |
 | [8. Pipeline hằng ngày](#8-pipeline-hằng-ngày) | `argo list` → `argo get` → `argo logs` → `argo submit` |
+| [9. Duyệt model mới mỗi tuần](#9-duyệt-model-mới-mỗi-tuần) | `argo list --prefix weekly` → `argo logs` → `promote` |
 
-Dự đoán mỗi tối giờ do cluster tự chạy. Khi Phase 3 xong, việc 2 và phần `train`, `gate` của việc 3 cũng tự chạy. Phần còn lại vẫn là của bạn: quyết định dùng model nào, xử lý khi hỏng, và thử cải tiến.
+Cluster tự dự đoán mỗi tối, và mỗi thứ Bảy tự làm việc 2 cùng phần `train`, `gate` của việc 3. Phần còn lại là của bạn: quyết định dùng model nào, xử lý khi hỏng, và thử cải tiến. Bạn chỉ còn tự gõ việc 2 và 3 khi luyện tập hoặc khi thử ý tưởng mới.
 
 ## 1. Đầu ngày: mọi thứ có ổn không?
 
@@ -48,7 +49,7 @@ uv run dvc push                                   # đẩy dữ liệu lên R2
 ```
 
 - `nothing to commit` nghĩa là không có phiên giao dịch mới. Dừng ở đó.
-- `dvc metrics diff` thường **không in gì**, vì điểm chỉ tính trên các phiên trước 2026. Nếu điểm đổi thì giá trong quá khứ đã bị sửa, cần tìm hiểu lý do.
+- `dvc metrics diff` thường **không in gì**, vì điểm chỉ tính trên các phiên trước 2026. Nếu điểm đổi thì giá trong quá khứ đã bị sửa. Lệch vài phần nghìn thường là do [một mã chia cổ tức](weekly-pipeline.md#vì-sao-điểm-vẫn-nhúc-nhích-một-chút). Lệch nhiều hơn thì cần tìm hiểu.
 - `git push` mà quên `dvc push` giống như deploy manifest trỏ tới image chưa push.
 
 ## 3. Ra model mới
@@ -66,7 +67,7 @@ uv run stock-prediction predict                   # dự đoán 5 phiên tới b
 
 | Bạn vừa làm gì | Quyết định |
 |---|---|
-| Chỉ có thêm giá mới | Promote. `rank_ic` giống hệt bản cũ là bình thường, vì công thức không đổi |
+| Chỉ có thêm giá mới | Promote. `rank_ic` giống hệt hoặc lệch vài phần nghìn là bình thường, vì công thức không đổi |
 | Đổi code, feature hoặc `params.yaml` | Mở MLflow, vào **Experiments** → `training`, tick run mới và run của champion, bấm **Compare**. Promote khi `rank_ic` cao hơn và `mae` không tệ đi rõ rệt |
 
 **Gate trượt thì dừng lại, đọc dòng `FAIL`:**
@@ -157,6 +158,7 @@ Câu hỏi hay gặp khi một dự đoán trông lạ, hoặc khi có người 
 3. Dựng lại đúng code và dữ liệu lúc đó:
 
 ```sh
+git fetch --tags                                  # commit do pipeline hằng tuần tạo không nằm trên main
 git switch --detach 76cf62e
 uv run dvc pull
 uv run dvc status                                 # "up to date" là đã dựng lại đúng
@@ -203,9 +205,32 @@ argo -n pipeline submit --from workflowtemplate/daily -p session=$(date +%F) --w
 
 Chạy bao nhiêu lần cũng được, kết quả của phiên đó bị ghi đè chứ không nhân đôi.
 
+## 9. Duyệt model mới mỗi tuần
+
+9:00 sáng thứ Bảy, cluster tải giá, cất dữ liệu lại, train và chạy gate. Nó dừng ở đó: `champion` chưa đổi cho đến khi bạn `promote`. Từng bước làm gì và vì sao: [weekly-pipeline.md](weekly-pipeline.md).
+
+```sh
+argo -n pipeline list --prefix weekly             # chạy chưa, xanh hay đỏ?
+argo -n pipeline logs <tên> | grep gate-          # số version và bảng PASS / FAIL
+uv run stock-prediction promote --version 5       # đồng ý thì cho nó làm champion
+```
+
+| Bạn thấy | Làm gì |
+|---|---|
+| Xanh hết | Như [mục 3](#3-ra-model-mới): chỉ có thêm giá mới thì promote. Tối thứ Hai pipeline hằng ngày dùng nó |
+| `gate` đỏ | Không gấp, `champion` cũ vẫn chạy. Tra dòng `FAIL` ở [mục 3](#3-ra-model-mới) |
+| `snapshot` đỏ | `Permission denied (publickey)`: deploy key trên GitHub bị xóa hoặc sai. `Access Denied`: token R2 của pipeline thiếu bucket `stock-prediction-dvc` |
+| Bước khác đỏ | Như bảng ở [mục 8](#8-pipeline-hằng-ngày). Bước `prepare` gồm cả `validate` |
+
+Chạy bằng tay, khoảng hai đến năm phút:
+
+```sh
+argo -n pipeline submit --from workflowtemplate/weekly --watch
+```
+
 ## Tự thực hành
 
-Bắt đầu khi `git status` báo sạch. Đọc đề, tự gõ lệnh từ trí nhớ, bí mới mở đáp án. Bài 1 và 2 nên làm mỗi ngày có giao dịch; bài 3 đến 7 mỗi tuần một lần.
+Bắt đầu khi `git status` báo sạch. Đọc đề, tự gõ lệnh từ trí nhớ, bí mới mở đáp án. Bài 1 và 2 nên làm mỗi ngày có giao dịch; bài 3 đến 8 mỗi tuần một lần.
 
 **Bài 1. Một ngày bình thường.** Kiểm tra đầu ngày, lấy giá mới và lưu lại đầy đủ.
 Đạt khi: `git status` sạch và `dvc status -c` báo `in sync`.
@@ -308,6 +333,17 @@ Trước khi xem, hãy đoán mỗi lần sẽ dừng ở bước nào. Sau đó
 - Thứ Bảy: `trading-day` in ra `false`, các bước sau bị bỏ qua. Sàn nghỉ là chuyện bình thường, không phải lỗi.
 - Thứ Hai: `trading-day` in ra `true`, `ingest` báo `no prices for ... yet` rồi chờ 10 phút để thử lại. Pipeline thà chờ còn hơn dự đoán bằng giá cũ.
 - Dừng bằng tay cũng tính là thất bại, nên `PipelineFailed` bật lên sau khoảng một phút. Nó tắt khi có một lần chạy thành công sau đó, ví dụ chạy lại phiên thứ Bảy.
+
+</details>
+
+**Bài 8. Từ một version về lại dữ liệu của nó.** Chạy pipeline hằng tuần hai lần, lần sau bắt đầu khi lần trước đã xong. Xem trước đang có những tag `data-...` nào bằng `git fetch --tags` và `git tag -l 'data-*'`. Rồi đoán: sẽ có thêm mấy version trên MLflow, và mấy tag? Sau đó dựng lại đúng dữ liệu của version mới nhất trên máy bạn.
+Đạt khi: giải thích được hai con số đó, thấy `dvc status` báo `up to date` ở commit của version, rồi trở về `main`.
+
+<details><summary>Đáp án</summary>
+
+- Thêm hai version, vì mỗi lần `train` là một lần đăng ký. Hai model này giống hệt nhau từng byte.
+- Nhiều nhất là một tag, vì cùng code và cùng dữ liệu thì ra cùng một commit. Nếu cluster đã từng chạy với đúng dữ liệu này thì không có tag mới nào. Chỉ có hai tag khi DNSE sửa giá giữa hai lần chạy.
+- Dựng lại dữ liệu: mục 7, với commit ghi trong version mới nhất.
 
 </details>
 
