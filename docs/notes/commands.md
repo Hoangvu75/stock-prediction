@@ -120,12 +120,14 @@ Sau đó `ingest` lại. Nếu vẫn lỗi thì nguồn đang trả dữ liệu 
 
 ```sh
 git switch -c thu/ten-y-tuong
-# sửa code
+# sửa thứ bạn muốn thử: một số trong params.yaml, hoặc một feature trong features.py
 uv run dvc repro                                  # chỉ chạy lại bước bị ảnh hưởng
 uv run dvc metrics diff                           # điểm tốt lên hay xấu đi?
 ```
 
-Muốn dò lại tham số của model thì thay bước "sửa code" bằng `uv run stock-prediction tune` (khoảng nửa phút, xem [optuna.md](optuna.md)). Lệnh ghi bộ tốt nhất vào `params.yaml`. Chỉ cần làm khi thêm feature hoặc model xuống phong độ, không phải mỗi ngày.
+Muốn dò lại tham số của model thì thay bước sửa bằng `uv run stock-prediction tune` (khoảng nửa phút, xem [optuna.md](optuna.md)). Lệnh ghi bộ tốt nhất vào `params.yaml`. Chỉ cần làm khi thêm feature hoặc model xuống phong độ, không phải mỗi ngày.
+
+Chưa có ý tưởng nào thì làm [bài 4](#tự-thực-hành) để tập.
 
 Giữ lại:
 
