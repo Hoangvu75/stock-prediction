@@ -17,8 +17,9 @@ MLflow chạy trên cluster, nên máy phải bật cluster và đặt biến `M
 | [5. Pipeline báo lỗi](#5-pipeline-báo-lỗi) | đọc lỗi → `git restore` → `dvc checkout` |
 | [6. Thử một ý tưởng](#6-thử-một-ý-tưởng) | nhánh mới → sửa → `dvc repro` → `dvc metrics diff` |
 | [7. Model này từ đâu ra?](#7-model-này-từ-đâu-ra) | MLflow → commit → `git switch --detach` → `dvc pull` |
+| [8. Pipeline hằng ngày](#8-pipeline-hằng-ngày) | `argo list` → `argo get` → `argo logs` → `argo submit` |
 
-Từ Phase 3, Argo Workflows tự chạy việc 2 và phần `train`, `gate` của việc 3. Phần còn lại vẫn là của bạn: quyết định dùng model nào, xử lý khi hỏng, và thử cải tiến.
+Dự đoán mỗi tối giờ do cluster tự chạy. Khi Phase 3 xong, việc 2 và phần `train`, `gate` của việc 3 cũng tự chạy. Phần còn lại vẫn là của bạn: quyết định dùng model nào, xử lý khi hỏng, và thử cải tiến.
 
 ## 1. Đầu ngày: mọi thứ có ổn không?
 
@@ -170,9 +171,41 @@ uv run dvc checkout
 
 `git switch` chỉ đổi code. Dữ liệu chỉ đổi khi chạy `dvc pull` hoặc `dvc checkout`, nên hai lệnh luôn đi cùng nhau.
 
+## 8. Pipeline hằng ngày
+
+19:00 các ngày giao dịch, cluster tự tải giá, kiểm tra, tính feature và dự đoán bằng `champion`. Vì vậy `promote` hôm nay thì tối nay pipeline dùng version đó. Từng bước làm gì và vì sao: [daily-pipeline.md](daily-pipeline.md).
+
+**Tối qua chạy thế nào?**
+
+```sh
+argo -n pipeline list                             # các lần chạy, mới nhất ở trên cùng
+argo -n pipeline get @latest                      # từng bước của lần chạy mới nhất
+argo -n pipeline logs @latest | grep predict-     # bảng dự đoán
+```
+
+Hoặc xem trên <http://workflows.localhost>. Trang đó chỉ để xem, các nút xóa và chạy lại đều bị từ chối.
+
+**Bước nào hỏng?** Đọc log của bước đó, dòng `ERROR` gần cuối:
+
+| Bước hỏng | Thường là do | Cách xử lý |
+|---|---|---|
+| `trading-day` | DNSE không trả lời, hoặc phiên đã qua | Tối cùng ngày thì chạy lại |
+| `ingest` | Giá hôm nay chưa đủ, log ghi rõ thiếu mã nào | Pipeline đã tự thử lại trong một tiếng rưỡi. Chạy lại khi DNSE có giá. Nếu luôn thiếu đúng một mã, kiểm tra xem mã đó có bị ngừng giao dịch không |
+| `validate` | Giá sai, log ghi rõ mã và ngày | Như [mục 5](#5-pipeline-báo-lỗi): chờ nguồn sửa rồi chạy lại, đừng nới luật cho qua |
+| `predict` | Chưa có `champion`, hoặc model không nhận đúng các feature hiện tại | [Mục 3](#3-ra-model-mới), hoặc rollback theo [mục 4](#4-model-mới-tệ-quay-về-bản-cũ) |
+| `publish` | `AccessDenied`: token R2 thiếu quyền ghi hoặc sai bucket | Sửa quyền của token trên Cloudflare. Nếu token đổi key thì cập nhật secret `pipeline/r2` trong Vault |
+
+**Chạy lại bằng tay**, trong tối hôm đó:
+
+```sh
+argo -n pipeline submit --from workflowtemplate/daily -p session=$(date +%F) --watch
+```
+
+Chạy bao nhiêu lần cũng được, kết quả của phiên đó bị ghi đè chứ không nhân đôi.
+
 ## Tự thực hành
 
-Bắt đầu khi `git status` báo sạch. Đọc đề, tự gõ lệnh từ trí nhớ, bí mới mở đáp án. Bài 1 và 2 nên làm mỗi ngày có giao dịch; bài 3 đến 6 mỗi tuần một lần.
+Bắt đầu khi `git status` báo sạch. Đọc đề, tự gõ lệnh từ trí nhớ, bí mới mở đáp án. Bài 1 và 2 nên làm mỗi ngày có giao dịch; bài 3 đến 7 mỗi tuần một lần.
 
 **Bài 1. Một ngày bình thường.** Kiểm tra đầu ngày, lấy giá mới và lưu lại đầy đủ.
 Đạt khi: `git status` sạch và `dvc status -c` báo `in sync`.
@@ -260,6 +293,24 @@ uv run dvc checkout --force data/features/target.parquet
 
 </details>
 
+**Bài 7. Đọc một lần chạy của pipeline.** Chạy pipeline cho hai phiên trong tương lai:
+
+```sh
+argo -n pipeline submit --from workflowtemplate/daily -p session=$(date -d 'next saturday' +%F)
+argo -n pipeline submit --from workflowtemplate/daily -p session=$(date -d 'next monday' +%F)
+```
+
+Trước khi xem, hãy đoán mỗi lần sẽ dừng ở bước nào. Sau đó kiểm tra bằng `argo get` và `argo logs`. Lần thứ hai không tự xong được: dừng nó lại bằng `argo -n pipeline terminate <tên>`. Mở <http://grafana.localhost> xem có gì đỏ, rồi làm cho nó hết đỏ.
+Đạt khi: giải thích được vì sao một lần `Succeeded` dù không dự đoán gì, và Grafana không còn `PipelineFailed`.
+
+<details><summary>Đáp án</summary>
+
+- Thứ Bảy: `trading-day` in ra `false`, các bước sau bị bỏ qua. Sàn nghỉ là chuyện bình thường, không phải lỗi.
+- Thứ Hai: `trading-day` in ra `true`, `ingest` báo `no prices for ... yet` rồi chờ 10 phút để thử lại. Pipeline thà chờ còn hơn dự đoán bằng giá cũ.
+- Dừng bằng tay cũng tính là thất bại, nên `PipelineFailed` bật lên sau khoảng một phút. Nó tắt khi có một lần chạy thành công sau đó, ví dụ chạy lại phiên thứ Bảy.
+
+</details>
+
 ## Thông báo hay gặp
 
 | Thông báo | Nghĩa là gì | Cách xử lý |
@@ -272,6 +323,8 @@ uv run dvc checkout --force data/features/target.parquet
 | `didn't change, skipping` | Đầu vào không đổi nên DVC bỏ qua bước đó | Không cần làm gì |
 | `DNSE_API_KEY and DNSE_API_SECRET must be set...` | Không tìm thấy key DNSE | Kiểm tra `~/.config/stock-prediction/dnse.env` |
 | `Unable to locate credentials` | DVC chưa có key của R2 | Xem phần R2 trong [dvc.md](dvc.md) |
+| `no prices for ... yet` | DNSE chưa có giá của phiên đó | Chờ, rồi chạy lại. Xem [mục 8](#8-pipeline-hằng-ngày) |
+| `DNSE only knows the sessions from ... to ...` | Lịch của DNSE không có ngày đã qua | Hiện chỉ chạy được phiên hôm nay. Chạy bù ngày cũ là phần 6 của Phase 3 |
 | `expected 'url' for dictionary value` | Đang ở commit cũ, trước khi project dùng R2. Model version 1 và 2 thuộc loại này | `git switch main` |
 
 ## Những lệnh không nằm ở đây

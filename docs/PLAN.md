@@ -1,6 +1,6 @@
 # Stock Prediction MLOps: kế hoạch
 
-Cập nhật: 2026-12-25. Trạng thái: **đang ở Phase 3, phần 4 trên 6**. Xem [bảng tiến độ](#đang-ở-đâu).
+Cập nhật: 2026-12-25. Trạng thái: **đang ở Phase 3, phần 5 trên 6**. Xem [bảng tiến độ](#đang-ở-đâu).
 
 ## 1. Mục tiêu
 
@@ -164,7 +164,7 @@ Mỗi phase chỉ xong khi đạt hết điều kiện ở mục "Xong khi".
 | 0. Nền tảng dev | Repo, test, CI | ✅ 2026-12-23 |
 | 1. ML chạy ở local | Từ giá thô đến dự đoán, bằng lệnh gõ tay | ✅ 2026-12-24 |
 | 2. Platform bằng GitOps | Cluster có sẵn MLflow, Vault, backup, monitoring | ✅ 2026-12-25 |
-| **3. Pipeline trong cluster** | **Các lệnh của Phase 1 tự chạy theo lịch** | **Xong 3 trên 6 phần** |
+| **3. Pipeline trong cluster** | **Các lệnh của Phase 1 tự chạy theo lịch** | **Xong 4 trên 6 phần** |
 | 4. Serving | API trả dự đoán, đổi model bằng pull request | |
 | 5. Giám sát và train lại | Biết khi nào model xuống phong độ | |
 | 6. Hardening | Image có chữ ký, quyền tối thiểu, load test | |
@@ -237,7 +237,7 @@ Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính,
 | 1. Model học dữ liệu mới nhất | Model đem dùng học đến phiên mới nhất đã có đáp án; điểm vẫn chấm trên 2022–2025 | `train` | ✅ |
 | 2. Quality gate | Kiểm tra version vừa train trước khi được làm `champion` | `gate` (mới), `promote` | ✅ |
 | 3. Đóng gói | CI build image chứa code, scan lỗ hổng, push lên GHCR theo digest | không có | ✅ |
-| 4. Luồng hằng ngày | Chiều tối mỗi ngày giao dịch: tải giá, kiểm tra, tính feature, dự đoán | `ingest` → `validate` → `features` → `predict` | |
+| 4. Luồng hằng ngày | Chiều tối mỗi ngày giao dịch: tải giá, kiểm tra, tính feature, dự đoán | `ingest` → `validate` → `features` → `predict` | ✅ |
 | 5. Luồng hằng tuần | Cuối tuần: chụp lại dữ liệu, train, đưa qua gate | `dvc add`, `dvc push` → `train` → `gate` | |
 | 6. Chạy bù (backfill) | Máy tắt mấy ngày thì chạy lại đúng những ngày bị thiếu | `ingest --end`, `predict` | |
 
@@ -255,9 +255,11 @@ Không qua gate thì `promote` từ chối. Ghi chú: [notes/quality-gate.md](no
 
 **Phần 4, luồng hằng ngày.**
 
-- Argo Workflows, lịch chạy theo giờ `Asia/Ho_Chi_Minh`, tự bỏ qua ngày nghỉ.
-- Giá và feature của từng ngày ghi vào một bucket R2 riêng, không qua DVC. Dự đoán ghi vào PostgreSQL.
-- So phiên mới nhất với lịch giao dịch của DNSE (`GET /market/working-dates`, trả về các phiên từ hôm nay đến một năm tới). Lệnh `validate` không thấy được trường hợp mọi mã cùng thiếu một phiên.
+- Argo Workflows chạy lúc 19:00 giờ Việt Nam, từ thứ Hai đến thứ Sáu. Bước đầu tiên hỏi lịch giao dịch của DNSE và dừng nếu sàn nghỉ.
+- `ingest` đòi đủ giá hôm nay của mọi mã, thiếu thì chờ và thử lại. Lệnh `validate` không thấy được trường hợp mọi mã cùng thiếu một phiên.
+- Giá, feature và dự đoán của mỗi phiên ghi vào một thư mục riêng trong bucket R2 `stock-prediction-daily`, không qua DVC. Chạy lại thì ghi đè đúng thư mục đó.
+
+Ghi chú: [notes/daily-pipeline.md](notes/daily-pipeline.md).
 
 **Phần 5, luồng hằng tuần.** Trước khi train, dữ liệu được đóng băng bằng DVC và gắn Git tag `data-YYYYMMDD`, để biết model nào học từ dữ liệu nào.
 
@@ -266,6 +268,7 @@ Không qua gate thì `promote` từ chối. Ghi chú: [notes/quality-gate.md](no
 ### Phase 4: Serving và đưa model lên production
 
 - KServe InferenceService; FastAPI đứng trước, nhận mã cổ phiếu, lấy feature, gọi model, ghi log dự đoán.
+- Dự đoán hằng ngày ghi thêm vào PostgreSQL để API tra được ngay từng mã. Trước Phase 4 chưa có gì đọc chúng, nên Phase 3 chỉ ghi vào R2.
 - Pipeline mở PR đổi model version: staging → smoke test → prod canary 10% → 100%.
 - Đo độ trễ của API trước khi nhận traffic thật. Việc này không nằm trong quality gate ở Phase 3, vì lúc đó chưa có API để đo.
 - **Xong khi:** đưa model mới lên và rollback chỉ bằng Git; canary chia traffic đúng tỉ lệ.
@@ -360,3 +363,4 @@ Không qua gate thì `promote` từ chối. Ghi chú: [notes/quality-gate.md](no
 - 2026-12-25: Phase 3, phần 1. Model đăng ký được học đến phiên mới nhất đã có đáp án (18/12/2026 thay vì 24/12/2025); điểm vẫn chấm trên 2022–2025. Vì vậy train lại với cùng công thức thì điểm không đổi, và điểm không phát hiện được một model hỏng. Quality gate phải kiểm tra chính model đó.
 - 2026-12-25: Phase 3, phần 2. Lệnh `gate` kiểm tra bảy điều trước khi một version được làm `champion`; `promote` từ chối version chưa đạt. Thử với dữ liệu thật: model học từ đáp án sai đơn vị vẫn có Rank IC 0,0417 như model khỏe, nhưng bị chặn vì đoán từ −232% đến +149%. Không so thứ hạng dự đoán với `champion` như dự định, vì đổi công thức thì thứ hạng khác đi là bình thường.
 - 2026-12-25: Phase 3, phần 3. CI build image, chạy trọn pipeline bằng giá giả trong image đó, quét lỗ hổng bằng Trivy, rồi push lên GHCR khi merge. Commit được ghi vào image lúc build. `predict` chạy từ image cho kết quả giống hệt chạy ở local. Trivy chỉ chặn lỗ hổng đã có bản vá; hiện còn 54 lỗ hổng mức cao chưa có bản vá, gần hết thuộc hệ điều hành Debian.
+- 2026-12-25: Phase 3, phần 4. Pipeline hằng ngày chạy trên cluster, cho ra đúng dự đoán của lệnh gõ tay, khớp cả 30 mã. Lần chạy đầu dừng ở bước cuối vì token R2 chỉ có quyền đọc; sửa quyền xong thì bước đó tự thử lại và thành công. Hai lỗi chỉ lộ ra khi chạy thử: Argo CD báo `Synced` nhưng không nhận ra thay đổi trong workflow khi dùng `ServerSideApply`, và Argo Workflows phải hỏi registry nếu manifest không ghi rõ `command`. Tối hôm đó giá SAB trong quá khứ bị tính lại, đúng lý do phải tải lại toàn bộ lịch sử mỗi ngày.
