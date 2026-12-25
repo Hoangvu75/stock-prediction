@@ -1,6 +1,6 @@
 # Stock Prediction MLOps: kế hoạch
 
-Cập nhật: 2026-12-25. Trạng thái: **Phase 1 xong, đang làm Phase 2**.
+Cập nhật: 2026-12-25. Trạng thái: **Phase 1 và Phase 2 xong, tiếp theo là Phase 3**.
 
 ## 1. Mục tiêu
 
@@ -204,12 +204,12 @@ Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính,
 ### Phase 2: Platform bằng GitOps
 
 - Script bootstrap: kind (tắt CNI mặc định và kube-proxy) → Gateway API CRD → Cilium → Argo CD. Cilium phải có trước vì không có CNI thì pod Argo CD không chạy được; sau đó Argo CD nhận quản lý luôn Cilium. ✅
-- Phần còn lại đi qua Git, theo sync wave: cert-manager, Vault + VSO, CloudNativePG, MLflow, kube-prometheus-stack, metrics-server.
+- Phần còn lại đi qua Git, theo sync wave: cert-manager, Vault + VSO, CloudNativePG, MLflow, kube-prometheus-stack, metrics-server. ✅
 - Cilium Gateway chạy chế độ `hostNetwork`, map port ra Windows qua `extraPortMappings` của kind. Dùng chung một Gateway, vì ở chế độ này mỗi Gateway chiếm một port.
 - Vault chạy 1 replica, lưu bằng Raft. Script lo việc init, unseal và nạp secret ban đầu; unseal key và root token để ngoài Git.
-- Bucket R2 cho artifact của MLflow, tạo trong repo Terraform.
+- Bucket R2 cho artifact của MLflow, tạo trong repo Terraform. ✅
 - Credential của R2 lấy từ Vault, mỗi ứng dụng một token chỉ đọc/ghi bucket của nó, kể cả DVC. Token admin đang dùng ở local không đưa vào cluster.
-- **Xong khi:** xóa cluster rồi dựng lại bằng một script + Argo CD; MLflow lưu được artifact vào R2; không có secret nào trong Git.
+- **Xong khi:** xóa cluster rồi dựng lại bằng một script + Argo CD; MLflow lưu được artifact vào R2; không có secret nào trong Git. ✅
 - **Lưu ý:** Vault bị khóa (sealed) mỗi lần pod restart, tức là mỗi lần bật lại máy phải chạy script unseal. Production thường dùng auto-unseal qua KMS của cloud.
 
 ### Phase 3: Pipeline trong cluster
@@ -219,6 +219,7 @@ Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính,
 - Giá và feature hằng ngày ghi vào một bucket R2 riêng.
 - Bước train đóng băng dữ liệu bằng DVC và đẩy Git tag.
 - So phiên mới nhất với một lịch giao dịch độc lập. DNSE có sẵn `GET /market/working-dates`, trả về các phiên từ hôm nay đến một năm tới. Lệnh `validate` không thấy được trường hợp mọi mã cùng thiếu một phiên.
+- Tách "học đến ngày nào" khỏi "chấm trên giai đoạn nào": model đưa vào dùng được học dữ liệu mới nhất, còn điểm vẫn chấm trên 2022–2025. Hiện cả hai cùng dừng ở cuối 2025.
 - Quality gate: tốt hơn baseline, không tệ hơn champion, đúng schema, đạt ngưỡng latency.
 - **Xong khi:** pipeline tự chạy theo lịch, backfill được một ngày bất kỳ, model kém bị gate chặn.
 
@@ -313,3 +314,4 @@ Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính,
 - 2026-12-25: Terraform chạy trong GitHub Actions: `plan` trong PR, `apply` khi merge, kiểm tra lệch mỗi sáng. Pipeline không bao giờ xóa tài nguyên. PR chỉ có token chỉ-đọc, vì repo public.
 - 2026-12-25: Phase 2, phần 3. MLflow chạy trên cluster, với PostgreSQL (CloudNativePG) và bucket R2 thật. Token R2 của MLflow đang đọc được cả các bucket khác, sẽ giới hạn lại sau.
 - 2026-12-25: Phase 2, phần 4. Database của MLflow được backup lên bucket `stock-prediction-postgres`: thay đổi lên R2 trong 5 phút, mỗi ngày một bản đầy đủ lúc 20:00, giữ 30 ngày. Đã thử trên cluster riêng: xóa cả cluster rồi restore về một thời điểm, run, phiên bản và `champion` đều đúng. Khi backup ngừng, Argo CD vẫn xanh, nên phần monitoring phải có cảnh báo `ContinuousArchiving`. Một Application dùng CRD của Application khác có thể sync trước và chỉ tự thử lại 5 lần; lần này qua ở lần cuối, nên phần sau cần đặt `retry` rõ ràng.
+- 2026-12-25: Phase 2, phần 5. Monitoring: Prometheus, Alertmanager, Grafana (http://grafana.localhost, không cần đăng nhập) và metrics-server. Có cảnh báo riêng khi Vault bị khóa, backup database ngừng hoặc quá cũ, ứng dụng lệch khỏi Git, chứng chỉ không được gia hạn; đã gây sự cố thật trên cluster riêng để thử. Cảnh báo chỉ hiện trong Grafana, chưa gửi đi đâu. Tốn thêm khoảng 0,7–0,9GB RAM. Mọi Application tự thử lại khoảng nửa giờ khi sync lỗi.
