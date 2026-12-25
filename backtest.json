@@ -1,7 +1,7 @@
 {
   "zero": {
-    "annual_gross": 0.113967,
-    "annual_net": 0.11333,
+    "annual_gross": 0.113968,
+    "annual_net": 0.113331,
     "turnover": 0.000971,
     "max_drawdown": -0.37086
   },
@@ -12,15 +12,15 @@
     "max_drawdown": -0.570241
   },
   "ridge": {
-    "annual_gross": 0.237483,
-    "annual_net": 0.115912,
+    "annual_gross": 0.237489,
+    "annual_net": 0.115917,
     "turnover": 0.516824,
-    "max_drawdown": -0.429002
+    "max_drawdown": -0.429005
   },
   "lightgbm": {
-    "annual_gross": 0.402378,
-    "annual_net": 0.285621,
-    "turnover": 0.434101,
-    "max_drawdown": -0.375768
+    "annual_gross": 0.386869,
+    "annual_net": 0.268409,
+    "turnover": 0.446251,
+    "max_drawdown": -0.370447
   }
 }

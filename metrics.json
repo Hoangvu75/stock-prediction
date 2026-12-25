@@ -6,16 +6,16 @@
   "historical_mean": {
     "mae": 0.033642,
     "direction": 0.512952,
-    "rank_ic": 0.024558
+    "rank_ic": 0.024547
   },
   "ridge": {
     "mae": 0.033652,
     "direction": 0.512118,
-    "rank_ic": 0.017815
+    "rank_ic": 0.017855
   },
   "lightgbm": {
-    "mae": 0.033694,
-    "direction": 0.507645,
-    "rank_ic": 0.041709
+    "mae": 0.033692,
+    "direction": 0.508846,
+    "rank_ic": 0.039795
   }
 }
