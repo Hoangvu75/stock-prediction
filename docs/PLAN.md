@@ -1,6 +1,6 @@
 # Stock Prediction MLOps: kế hoạch
 
-Cập nhật: 2026-12-26. Trạng thái: **đang ở Phase 4, phần 5 trên 6**. Xem [bảng tiến độ](#đang-ở-đâu).
+Cập nhật: 2026-12-26. Trạng thái: **đang ở Phase 4, phần 6 trên 6**. Xem [bảng tiến độ](#đang-ở-đâu).
 
 ## 1. Mục tiêu
 
@@ -165,7 +165,7 @@ Mỗi phase chỉ xong khi đạt hết điều kiện ở mục "Xong khi".
 | 1. ML chạy ở local | Từ giá thô đến dự đoán, bằng lệnh gõ tay | ✅ 2026-12-24 |
 | 2. Platform bằng GitOps | Cluster có sẵn MLflow, Vault, backup, monitoring | ✅ 2026-12-25 |
 | 3. Pipeline trong cluster | Các lệnh của Phase 1 tự chạy theo lịch | ✅ 2026-12-26 |
-| **4. Serving** | **API trả dự đoán, đổi model bằng pull request** | **Xong 4 trên 6 phần** |
+| **4. Serving** | **API trả dự đoán, đổi model bằng pull request** | **Xong 5 trên 6 phần** |
 | 5. Giám sát và train lại | Biết khi nào model xuống phong độ | |
 | 6. Hardening | Image có chữ ký, quyền tối thiểu, load test | |
 | 7. Feast (mở rộng) | Feature store | |
@@ -289,7 +289,7 @@ Ghi chú: [chạy bù](notes/daily-pipeline.md#chạy-bù-backfill).
 | 2. Kho feature online | Pipeline hằng ngày chép thêm feature và dự đoán vào PostgreSQL, để tra một mã trong vài mili giây | ✅ |
 | 3. API | FastAPI: nhận mã cổ phiếu, lấy feature, gọi model server, ghi lại từng lần dự đoán | ✅ |
 | 4. Promote bằng Git | Hai môi trường `staging` và `prod`. Version đang chạy nằm trong Git, `champion` trên MLflow đi theo nó | ✅ |
-| 5. Canary | Model mới nhận 10% lượt gọi trước. So độ trễ và lỗi của hai bản, rồi lên 100% hoặc quay lại | |
+| 5. Canary | Model mới nhận 10% lượt gọi trước. So độ trễ, lỗi và dự đoán của hai bản, rồi lên 100% hoặc quay lại | ✅ |
 | 6. Pipeline mở pull request | Model qua gate thì pipeline hằng tuần tự mở PR. Việc của bạn chỉ còn đọc và merge | |
 
 **Phần 1, model server.**
@@ -324,15 +324,27 @@ Ghi chú: [notes/prediction-api.md](notes/prediction-api.md).
 - Ở staging, `smoke-test` hỏi server về cả 30 mã và so với kết quả khi chạy model trực tiếp. Phải trùng tuyệt đối.
 - Trước khi đổi production, `check-staging` đòi version đã đạt cả gate lẫn staging. Chưa đạt thì production không đổi gì.
 - `champion` chỉ chuyển sau khi production đã trả lời bằng version mới, nên pipeline và API luôn dùng cùng một model.
-- Kết quả của staging gắn với version, không gắn với image. Đổi image thì staging kiểm tra lại, nhưng rollback không phải chờ.
+- Kết quả của staging được ghi cho cả version lẫn image. Đổi image thì production chờ staging thử xong; rollback version thì không phải chờ.
 
 Ghi chú: [notes/promotion.md](notes/promotion.md).
 
-**Lưu ý cho phần 5**, từ lần thử KServe 0.21.0 với Cilium (model giả, canary 10% nhận 21/300 request, promote không restart pod canary):
+**Phần 5, canary.**
+
+- Bật bằng khối `canary` trong `prod.yaml`: version nào, bao nhiêu phần trăm. Lên 100% hay dừng là một pull request nữa, do người quyết định.
+- Dùng canary có sẵn của KServe. Argo Rollouts không hợp ở đây, vì nó và KServe cùng muốn quản lý một Deployment.
+- Model server đếm lượt gọi, lỗi, thời gian và giá trị dự đoán theo từng version. Trang <http://grafana.localhost/d/canary> đặt hai version cạnh nhau.
+- `champion` ở lại bản chính trong suốt thời gian thử.
+
+Ghi chú: [notes/canary.md](notes/canary.md).
+
+**Lưu ý khi sửa phần canary**, đo với KServe 0.21.0 và Cilium:
 
 - Predictor chính không đặt `name`. Nếu tên đổi theo version, KServe xóa pod cũ trước khi pod mới sẵn sàng: đổi version tốt thì gián đoạn 8 giây, chọn nhầm version hỏng thì sập hẳn.
 - Canary bắt buộc dùng `predictor.model`. Khai báo `containers` trực tiếp thì webhook từ chối.
-- Phần canary phải ghi rõ `model.name: kserve-container`.
+- Phần canary phải ghi rõ `model.name: kserve-container`, và không được có `maxReplicas`.
+- Mọi địa chỉ qua Gateway đều bị chia lượt, kể cả địa chỉ có `-predictor`. Muốn hỏi riêng bản chính thì gọi Service `vn30-return-5d-predictor` trong cluster.
+- Canary không bật lên được thì không nhận lượt nào. Pod đang chạy mà chết thì các lượt chia cho nó bị 503 tới khi nó chạy lại; API hỏi lại một lần.
+- Annotation trên InferenceService bị chép xuống pod, nên sửa nó là pod khởi động lại.
 - KServe tự tạo HPA nên cần metrics-server.
 
 **Lưu ý chung:**
@@ -436,3 +448,4 @@ Ghi chú: [notes/promotion.md](notes/promotion.md).
 - 2026-12-26: Phase 4, phần 2. Đọc một dòng BSR từ R2 mất khoảng 1,4 giây, từ PostgreSQL khoảng 0,3 mili giây. Thử trên cluster riêng: xóa hẳn database giữa lúc pipeline chạy, dựng lại thì nó tự nạp đủ sau khoảng một phút; 150 dòng khớp tuyệt đối với file trên R2. Một phiên cũ bị hỏng ban đầu chặn luôn phiên hôm nay, nên đổi thứ tự: phiên hôm nay chép trước.
 - 2026-12-26: Phase 4, phần 3. API trả lời trong khoảng 12 mili giây, cả 30 mã trùng tuyệt đối với model gọi trực tiếp. Thử trên cluster riêng: xóa hẳn database lúc API đang chạy, dựng lại thì API tự nối lại và tự tạo lại bảng log, không cần khởi động lại.
 - 2026-12-26: Phase 4, phần 4. Thử trên cluster riêng, gọi liên tục trong lúc đổi: đưa version mới lên 899/899 lượt được trả lời, rollback mất 28 giây và 676/676 lượt được trả lời. Version bỏ qua staging bị chặn; khi staging đạt, production tự đi tiếp. Đổi tên một feature thì `smoke-test` trượt và ghi đúng tên feature. Một test do Cursor viết lặp vô hạn vì đồng hồ giả không chạy, phát hiện khi review.
+- 2026-12-26: Phase 4, phần 5. Canary bằng KServe và trang Grafana so sánh hai version. Thử trên cluster riêng với canary 10%: 887/113 trên 1000 lượt; bật canary 900/900, lên 100% 700/700, quay về 900/900 lượt được trả lời. Image mới giờ cũng phải đạt ở staging. Ba chỗ chỉ lộ ra khi thử: `smoke-test` có thể chấm nhầm server cũ khi chỉ đổi image, `promote` chờ mãi nếu canary nhận phần lớn lượt gọi, và trung bình của dự đoán tính sai trên Prometheus vì có số âm nên trang dùng trung vị.

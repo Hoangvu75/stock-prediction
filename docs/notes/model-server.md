@@ -27,7 +27,7 @@ Nhận về:
 
 Tức là: model version 5 đoán mã này (BSR, phiên 25/12/2026) tăng 4,71% sau 5 phiên. `instances` là một danh sách, nên gửi được nhiều mã cùng lúc.
 
-`model_version` luôn đi kèm. Khi hai version cùng chạy (canary, phần 5), đây là cách biết con số nào do model nào nói.
+`model_version` luôn đi kèm. Khi hai version cùng chạy ([canary](canary.md)), đây là cách biết con số nào do model nào nói.
 
 ## Lỗi đặc trưng: training/serving skew
 

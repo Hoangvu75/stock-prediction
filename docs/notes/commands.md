@@ -13,6 +13,7 @@ MLflow chạy trên cluster, nên máy phải bật cluster và đặt biến `M
 | [1. Đầu ngày](#1-đầu-ngày-mọi-thứ-có-ổn-không) | `git pull` → `dvc pull` → `dvc status` |
 | [2. Có giá mới](#2-có-giá-mới) | `ingest` → `dvc add` → `dvc repro` → `git commit` → `dvc push` |
 | [3. Ra model mới](#3-ra-model-mới) | `train` → `gate` → sửa `staging.yaml` → sửa `prod.yaml` |
+| [Thử trước trên 10% lượt gọi](#thử-trước-trên-một-phần-lượt-gọi) | thêm `canary` vào `prod.yaml` → <http://grafana.localhost/d/canary> |
 | [4. Model mới tệ](#4-model-mới-tệ-quay-về-bản-cũ) | revert pull request của `prod.yaml` |
 | [5. Pipeline báo lỗi](#5-pipeline-báo-lỗi) | đọc lỗi → `git restore` → `dvc checkout` |
 | [6. Thử một ý tưởng](#6-thử-một-ý-tưởng) | nhánh mới → sửa → `dvc repro` → `dvc metrics diff` |
@@ -93,6 +94,25 @@ kubectl -n prod logs job/promote                  # cần thấy: champion: vers
 
 Vì sao phải qua staging, và nó kiểm tra gì: [promotion.md](promotion.md).
 
+### Thử trước trên một phần lượt gọi
+
+Chưa chắc về version mới thì cho nó trả lời 10% lượt gọi trước (canary). Trong [`prod.yaml`](https://github.com/Hoangvu75/stock-prediction-gitops/edit/main/apps/model/environments/prod.yaml), giữ nguyên dòng `version`, bỏ dấu `#` ở ba dòng cuối và sửa số:
+
+```yaml
+canary:
+  version: 8
+  traffic: 10
+```
+
+Merge, rồi đọc trang so sánh hai bản: <http://grafana.localhost/d/canary>. Sau đó mở thêm một pull request:
+
+| Bạn thấy | Sửa `prod.yaml` |
+|---|---|
+| Ổn, cho nhận hết lượt gọi | `version: 8`, và đặt lại dấu `#` cho ba dòng canary |
+| Không ổn, dừng | Đặt lại dấu `#` |
+
+Đọc từng cột thế nào: [canary.md](canary.md).
+
 **Gate đạt thì có đưa lên không?**
 
 | Bạn vừa làm gì | Quyết định |
@@ -118,7 +138,7 @@ Từng điều kiểm tra gì và vì sao: [quality-gate.md](quality-gate.md).
 |---|---|
 | `kubectl -n staging logs -l serving.kserve.io/inferenceservice=vn30-return-5d -c storage-initializer` | `model-staging` báo `Degraded`: server không bật lên được, thường vì version chưa qua gate |
 | `kubectl -n pipeline logs job/smoke-test` | Server chạy, nhưng trả lời sai hoặc từ chối feature |
-| `kubectl -n prod logs job/check-staging` | `model-prod` báo `OutOfSync`: version chưa đạt ở staging |
+| `kubectl -n prod logs -l job-name=check-staging` | `model-prod` báo `OutOfSync`: version hoặc image chưa đạt ở staging |
 
 Argo CD tự thử lại trong khoảng nửa tiếng. Quá thời gian đó thì bấm **Sync**.
 
@@ -579,7 +599,7 @@ Mở sẵn hai trang: <http://argocd.localhost> và <http://mlflow.localhost/#/m
 1. Làm sai trước, bỏ qua staging. Trong repo `stock-prediction-gitops`, [sửa `prod.yaml`](https://github.com/Hoangvu75/stock-prediction-gitops/edit/main/apps/model/environments/prod.yaml): đổi `version: 5` thành `version: 7`. Bấm **Commit changes**, chọn **Create a new branch for this commit and start a pull request**, rồi merge pull request đó. **Đoán trước**: API có ngừng trả lời không? `champion` là version nào? Sau đó xem:
 
    ```sh
-   kubectl -n prod logs job/check-staging
+   kubectl -n prod logs -l job-name=check-staging
    curl http://vn30-return-5d-prod.localhost/v1/models/vn30-return-5d
    ```
 
@@ -604,6 +624,51 @@ Nếu để bước 1 quá 15 phút, Grafana hiện cảnh báo `ApplicationNotA
 
 </details>
 
+**Bài 14. Cho một model khác thử trên 10% lượt gọi.** Version 3 học từ dữ liệu trước khi SAB chia cổ tức, nên nó đoán khác version 5 một chút: vừa đủ để thấy hai bản khác nhau. Đọc [canary.md](canary.md) trước.
+
+Mở sẵn hai trang: <http://argocd.localhost> và <http://grafana.localhost/d/canary>.
+
+1. Đưa version 3 lên staging: [sửa `staging.yaml`](https://github.com/Hoangvu75/stock-prediction-gitops/edit/main/apps/model/environments/staging.yaml) thành `version: 3`, tạo pull request và merge.
+2. Bật canary: [sửa `prod.yaml`](https://github.com/Hoangvu75/stock-prediction-gitops/edit/main/apps/model/environments/prod.yaml). Giữ `version: 5`, bỏ dấu `#` và khoảng trắng ngay sau nó ở ba dòng cuối, đổi 7 thành 3. Tạo pull request và merge. Chờ đến khi có hai pod:
+
+   ```sh
+   kubectl -n prod get pod -l component=predictor
+   ```
+
+3. **Đoán trước**: hỏi BSR 50 lần thì nhận được mấy con số khác nhau?
+
+   ```sh
+   for i in $(seq 50); do curl -s http://api.localhost/predictions/BSR; echo; done | sort | uniq -c
+   ```
+
+4. Tạo 1000 lượt gọi cho 10 mã, mất khoảng 20 giây, rồi đếm xem mỗi version trả lời bao nhiêu:
+
+   ```sh
+   for i in $(seq 100); do for s in ACB BSR FPT HPG MBB SSI TCB VCB VIC VNM; do
+     curl -s http://api.localhost/predictions/$s; echo
+   done; done | grep -o '"model_version":[0-9]*' | sort | uniq -c
+   ```
+
+   Chờ nửa phút rồi xem trang canary với khoảng thời gian **Last 5 minutes**.
+
+5. Quyết định: lên 100% hay dừng? Mở pull request theo quyết định của bạn. Muốn giữ model đang tốt thì dừng, tức là đặt lại dấu `#`. Staging để ở version 3 cũng không sao.
+
+Đạt khi trả lời được:
+
+- a. `Median prediction` của hai bản khác nhau, `Errors` đều bằng 0. Trang này có cho biết bản nào đoán đúng hơn không?
+- b. Nếu ở bước 4 chỉ gọi 20 lượt, bạn có tin cột `Median prediction` không?
+- c. Trong lúc có canary, tối nay pipeline đoán bằng version nào?
+
+<details><summary>Đáp án</summary>
+
+Ở bước 3 thường có hai con số, khoảng 4,7% của version 5 và 4,5% của version 3, chia chừng 45 và 5 lượt. Ở bước 4 version 3 trả lời khoảng 100 lượt. Trên trang, `Median prediction` là khoảng 0,5% và 0,3%.
+
+- a. Không. Nó chỉ nói hai bản nghĩ khác nhau. Bản nào đúng hơn thì phải chờ 5 phiên để có giá thật. Ở đây ta đã biết lý do khác nhau: version 3 thiếu lần điều chỉnh giá của SAB, nên giữ version 5.
+- b. Không. 20 lượt thì canary chỉ nhận chừng 2 câu. Con số đó phụ thuộc vào việc nó tình cờ được hỏi mã nào.
+- c. Version 5. Pipeline dùng `champion`, và `champion` đi theo dòng `version`, không đi theo canary.
+
+</details>
+
 ## Thông báo hay gặp
 
 | Thông báo | Nghĩa là gì | Cách xử lý |
@@ -612,6 +677,7 @@ Nếu để bước 1 quá 15 phút, Grafana hiện cảnh báo `ApplicationNotA
 | `the code has uncommitted changes...` | `train` từ chối vì code chưa commit | `git status`, rồi commit hoặc `git restore` |
 | `version N has not passed the gate` | Version chưa kiểm tra hoặc đã trượt, nên không được lên production | Chạy `gate --version N` và đọc dòng `FAIL` |
 | `version N has not passed in staging` | Version chưa chạy đúng ở staging. Trong ngoặc là lý do: `not checked`, `checking` hoặc `failed` | [Mục 3](#3-ra-model-mới), bước 2 |
+| `this image (commit ...) has not passed in staging yet` | Code mới vừa được đưa lên, production đang chờ staging thử xong | Không cần làm gì, nó tự đi tiếp sau một phút. Lâu hơn thì đọc log của `smoke-test` |
 | `production follows Git: ...` | Bạn vừa gõ `promote` bằng tay | [Mục 3](#3-ra-model-mới), bước 3 |
 | `Retrying (Retry(total=...` lặp lại mãi | Không gọi được MLflow server | `Ctrl+C`, bật Docker rồi chạy `./bootstrap/up.sh` trong repo gitops |
 | `Registered model alias champion not found` | Chưa version nào lên production | Mở `model-prod` trên Argo CD xem nó dừng ở đâu |

@@ -36,7 +36,7 @@ Bảng `predictions` đã có sẵn dự đoán của mọi mã. API đọc luô
 | Đổi model | Phải chờ tối mới có số mới | Có ngay |
 | Hợp khi | Feature đổi chậm, danh sách câu hỏi biết trước | Feature đổi liên tục, hoặc không biết trước ai sẽ hỏi gì |
 
-Dự án này thuộc cột trái: giá theo ngày, 30 mã cố định. Ta vẫn hỏi model ngay để làm được canary ở phần 5, và vì những hệ thống như chống gian lận bắt buộc phải làm vậy.
+Dự án này thuộc cột trái: giá theo ngày, 30 mã cố định. Ta vẫn hỏi model ngay để làm được [canary](canary.md), và vì những hệ thống như chống gian lận bắt buộc phải làm vậy.
 
 ## Prediction log: vì sao phải ghi lại
 

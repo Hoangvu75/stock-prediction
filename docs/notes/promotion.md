@@ -57,6 +57,8 @@ Vì sao không cho lệch một chút? Cùng model, cùng feature, cùng thư vi
 
 Hai file đó nằm ở `apps/model/environments/` trong repo gitops.
 
+**Image mới cũng đi đường này.** Model không đổi nhưng code hoặc thư viện đổi thì kết quả vẫn có thể sai. Khi `smoke-test` đạt, nó ghi thêm "image này đã đạt". `check-staging` chỉ cho production dùng image đã đạt.
+
 **`champion` giờ là nhãn tự động.** Nó chuyển ở bước cuối cùng, sau khi production đã thật sự chạy version mới. Nếu chuyển trước mà server không bật lên được, pipeline tối nay sẽ đoán bằng một model mà API không hề chạy.
 
 Vì vậy gõ `promote` bằng tay sẽ bị từ chối, và lệnh chỉ cho bạn file cần sửa.
@@ -70,7 +72,7 @@ Lịch sử Git của `prod.yaml` cũng là nhật ký: ngày nào production ch
 ## Staging không trả lời được gì
 
 - **Model có đoán đúng tương lai không.** Chưa ai biết, phải chờ 5 phiên. Phase 5 đo việc này.
-- **Có chịu nổi lượt gọi thật không.** `smoke-test` chỉ hỏi 30 câu, lần lượt. Phần 5 cho model mới nhận 10% lượt gọi thật trước (canary).
+- **Có chịu nổi lượt gọi thật không.** `smoke-test` chỉ hỏi 30 câu, lần lượt. Muốn biết thì cho model mới nhận 10% lượt gọi thật trước: [canary.md](canary.md).
 
 Tự thử: [bài 13 của sổ tay](commands.md#tự-thực-hành).
 
