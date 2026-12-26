@@ -3,17 +3,27 @@
 import json
 import re
 import sys
+from collections.abc import Awaitable, Callable
 from pathlib import Path
+from time import perf_counter
 from typing import Any
 
 import mlflow
 import numpy as np
 import pandas as pd
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request, Response
 from mlflow.types import DataType
 from mlflow.types.schema import Schema
+from prometheus_client import CollectorRegistry, Counter, Histogram
 
 from stock_prediction.registry import GATE_PASSED, GATE_TAG, GateNotPassedError
+from stock_prediction.tracking import image_commit
+
+# Latency of one symbol is a few milliseconds; the long buckets catch a stall
+_SECONDS = (0.001, 0.002, 0.003, 0.005, 0.0075, 0.01, 0.015, 0.02, 0.03, 0.05, 0.1, 0.25, 1)
+# Narrow around zero, because most predictions are a fraction of a percent
+_NEAR_ZERO = [step / 1000 for step in range(-10, 11)]
+_RETURNS = (-0.1, -0.05, -0.03, -0.02, *_NEAR_ZERO, 0.02, 0.03, 0.05, 0.1)
 
 INTEGER_TYPES = {DataType.integer, DataType.long}
 
@@ -117,16 +127,61 @@ def create_app(name: str, model_dir: Path) -> FastAPI:
     columns = _columns(signature.inputs)
     recorded = json.loads((model_dir / "registry.json").read_text(encoding="utf-8"))
     version = int(recorded["version"])
+    label = str(version)
+    # Own registry: two apps can live in one process, as in the tests
+    metrics = CollectorRegistry()
+    requests = Counter(
+        "model_requests",
+        "Predict calls by HTTP status",
+        ["version", "status"],
+        registry=metrics,
+    )
+    seconds = Histogram(
+        "model_request_seconds",
+        "Seconds to answer a predict call",
+        ["version"],
+        registry=metrics,
+        buckets=_SECONDS,
+    )
+    predicted_return = Histogram(
+        "model_predicted_return",
+        "Predicted returns. They can be negative, so the sum is not a counter",
+        ["version"],
+        registry=metrics,
+        buckets=_RETURNS,
+    )
+    # Prometheus cannot see the first increase of a series that is born with a value
+    for status in ("200", "422", "500"):
+        requests.labels(version=label, status=status)
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.metrics = metrics
 
     def require(model_name: str) -> None:
         if model_name != name:
             raise HTTPException(status_code=404, detail="model not found")
 
+    @app.middleware("http")
+    async def counted(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        if not request.url.path.endswith(":predict"):
+            return await call_next(request)
+        started = perf_counter()
+        try:
+            response = await call_next(request)
+        except Exception:
+            requests.labels(version=label, status="500").inc()
+            seconds.labels(version=label).observe(perf_counter() - started)
+            raise
+        requests.labels(version=label, status=str(response.status_code)).inc()
+        seconds.labels(version=label).observe(perf_counter() - started)
+        return response
+
     @app.get("/v1/models/{model_name}")
-    def ready(model_name: str) -> dict[str, str | bool | int]:
+    def ready(model_name: str) -> dict[str, str | bool | int | None]:
         require(model_name)
-        return {"name": name, "ready": True, "version": version}
+        # The smoke test waits for this commit, not only for the version
+        return {"name": name, "ready": True, "version": version, "commit": image_commit()}
 
     @app.post("/v1/models/{model_name}:predict")
     def predict(model_name: str, body: dict[str, Any]) -> dict[str, list[float] | int]:
@@ -134,6 +189,8 @@ def create_app(name: str, model_dir: Path) -> FastAPI:
         frame = _frame(body.get("instances"), columns)
         # Same values as pyfunc on these rows; the list is only for JSON
         predicted = np.asarray(model.predict(frame), dtype="float64").reshape(-1)
+        for value in predicted:
+            predicted_return.labels(version=label).observe(float(value))
         return {
             "predictions": [float(value) for value in predicted],
             "model_version": version,

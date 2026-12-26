@@ -12,6 +12,7 @@ dependencies = [
     "optuna>=5.1",
     "pandas>=3.1.2",
     "pandera[pandas]>=0.37.1",
+    "prometheus-client>=0.27.0",
     "psycopg[binary,pool]>=3.3",
     "pyarrow>=26",
     "python-dotenv>=1.2",

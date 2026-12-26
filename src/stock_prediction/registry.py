@@ -13,7 +13,7 @@ from stock_prediction.data.sources import VN_TZ
 from stock_prediction.evaluation import walk_forward
 from stock_prediction.features import FEATURES
 from stock_prediction.models import LightGbmModel, LinearModel, Model
-from stock_prediction.tracking import log_scores, version_tags
+from stock_prediction.tracking import image_commit, log_scores, version_tags
 
 EXPERIMENT = "training"
 MODEL_NAME = "vn30-return-5d"
@@ -107,6 +107,16 @@ def set_staging(version: int, verdict: str) -> None:
     mlflow.MlflowClient().set_model_version_tag(MODEL_NAME, str(version), STAGING_TAG, verdict)
 
 
+def pass_staging(version: int) -> None:
+    """Record that this version passed, and that this image did too."""
+    set_staging(version, GATE_PASSED)
+    # A later version of the same image does not have to pass again
+    if commit := image_commit():
+        mlflow.MlflowClient().set_registered_model_tag(
+            MODEL_NAME, f"staging_{commit[:12]}", GATE_PASSED
+        )
+
+
 def check_gate(version: int) -> None:
     tags = mlflow.MlflowClient().get_model_version(MODEL_NAME, str(version)).tags
     verdict = tags.get(GATE_TAG)
@@ -114,6 +124,19 @@ def check_gate(version: int) -> None:
         raise GateNotPassedError(
             f"version {version} has not passed the gate (verdict: {verdict or 'not checked'}); "
             f"see `stock-prediction gate --version {version}`"
+        )
+
+
+def check_image_staging() -> None:
+    """Refuse an image that no version has passed with in staging."""
+    commit = image_commit()
+    # Without a commit this is a check by hand, outside an image
+    if commit is None:
+        return
+    tags = mlflow.MlflowClient().get_registered_model(MODEL_NAME).tags
+    if tags.get(f"staging_{commit[:12]}") != GATE_PASSED:
+        raise StagingNotPassedError(
+            f"this image (commit {commit[:7]}) has not passed in staging yet"
         )
 
 
@@ -126,6 +149,14 @@ def check_staging(version: int) -> None:
             f"version {version} has not passed in staging (verdict: {staging or 'not checked'}); "
             "set it in apps/model/environments/staging.yaml of stock-prediction-gitops first"
         )
+    check_image_staging()
+
+
+def champion_or_none() -> int | None:
+    """Which version has the champion alias, or None."""
+    alias = mlflow.MlflowClient().get_registered_model(MODEL_NAME).aliases.get(CHAMPION)
+    # A number from a local store, but text from a server
+    return None if alias is None else int(alias)
 
 
 def promote(version: int, *, skip_gate: bool = False) -> int | None:
@@ -134,9 +165,7 @@ def promote(version: int, *, skip_gate: bool = False) -> int | None:
     if not skip_gate:
         check_gate(version)
     tags = client.get_model_version(MODEL_NAME, str(version)).tags
-    alias = client.get_registered_model(MODEL_NAME).aliases.get(CHAMPION)
-    # A number from a local store, but text from a server
-    previous = None if alias is None else int(alias)
+    previous = champion_or_none()
     client.set_registered_model_alias(MODEL_NAME, CHAMPION, str(version))
     since = tags.get(SINCE_TAG, "")
     if previous != version or not since:

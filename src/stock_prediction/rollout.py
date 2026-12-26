@@ -26,28 +26,47 @@ class SmokeTestError(Exception):
     """The served model does not match the registered one."""
 
 
-def _served(model: httpx.Client) -> str:
+def _named(version: object, commit: object) -> str:
+    return f"version {version} of commit {str(commit)[:7]}" if commit else f"version {version}"
+
+
+def _served(model: httpx.Client) -> tuple[object, object] | str:
     try:
         response = model.get(f"/v1/models/{MODEL_NAME}")
         response.raise_for_status()
-        return f"version {response.json()['version']}"
+        body = response.json()
+        return body["version"], body.get("commit")
     except httpx.HTTPStatusError as error:
         return f"status {error.response.status_code}"
     except (httpx.RequestError, ValueError, KeyError, TypeError) as error:
         return f"no answer ({type(error).__name__})"
 
 
-def wait_until_served(model: httpx.Client, version: int, timeout: float, pause: float = 1) -> None:
+def wait_until_served(
+    model: httpx.Client,
+    version: int,
+    timeout: float,
+    pause: float = 1,
+    *,
+    commit: str | None = None,
+) -> None:
+    """Wait for this version and, if a commit is given, for the image that was built from it."""
     deadline = monotonic() + timeout
     streak = 0
     while True:
         seen = _served(model)
-        streak = streak + 1 if seen == f"version {version}" else 0
+        right = (
+            not isinstance(seen, str)
+            and seen[0] == version
+            and (commit is None or seen[1] == commit)
+        )
+        streak = streak + 1 if right else 0
         if streak == _IN_A_ROW:
             return
         if monotonic() >= deadline:
             raise NotServedError(
-                f"version {version} is not served after {timeout:g} s, last seen: {seen}"
+                f"{_named(version, commit)} is not served after {timeout:g} s, "
+                f"last seen: {seen if isinstance(seen, str) else _named(*seen)}"
             )
         sleep(pause)
 

@@ -264,19 +264,21 @@ def _model_client(url: str, host: str | None) -> httpx.Client:
 
 def smoke_test(args: argparse.Namespace) -> None:
     from stock_prediction.online import MaterializeError, latest_features
-    from stock_prediction.registry import set_staging
+    from stock_prediction.registry import pass_staging, set_staging
     from stock_prediction.rollout import (
         NotServedError,
         SmokeTestError,
         compare,
         wait_until_served,
     )
+    from stock_prediction.tracking import image_commit
 
     # If this process dies, the version must not count as passed
     set_staging(args.version, "checking")
     try:
         with _model_client(args.model_url, args.model_host) as model:
-            wait_until_served(model, args.version, args.timeout)
+            # The old pod can still answer with this version after the image changed
+            wait_until_served(model, args.version, args.timeout, commit=image_commit())
             session, features = latest_features(args.source)
             compare(model, args.version, features)
     except (NotServedError, SmokeTestError, MaterializeError) as error:
@@ -284,7 +286,7 @@ def smoke_test(args: argparse.Namespace) -> None:
         logger.error("%s", error)
         raise SystemExit(1) from None
     else:
-        set_staging(args.version, "passed")
+        pass_staging(args.version)
         logger.info("version %d passed in staging on %s", args.version, session)
 
 
@@ -292,16 +294,21 @@ def check_staging(args: argparse.Namespace) -> None:
     from stock_prediction.registry import GateNotPassedError, StagingNotPassedError
     from stock_prediction.registry import check_staging as ready
 
-    try:
-        ready(args.version)
-    except (GateNotPassedError, StagingNotPassedError) as error:
-        logger.error("%s", error)
-        raise SystemExit(1) from None
-    logger.info("version %d passed in staging", args.version)
+    failed = False
+    for version in args.version:
+        try:
+            ready(version)
+        except (GateNotPassedError, StagingNotPassedError) as error:
+            logger.error("%s", error)
+            failed = True
+        else:
+            logger.info("version %d passed in staging", version)
+    if failed:
+        raise SystemExit(1)
 
 
 def promote(args: argparse.Namespace) -> None:
-    from stock_prediction.registry import GateNotPassedError, check_gate
+    from stock_prediction.registry import GateNotPassedError, champion_or_none, check_gate
     from stock_prediction.registry import promote as set_champion
     from stock_prediction.rollout import NotServedError, wait_until_served
 
@@ -316,6 +323,10 @@ def promote(args: argparse.Namespace) -> None:
         if not args.skip_gate:
             check_gate(args.version)
         if args.model_url:
+            # During a canary the server answers with two versions, and there is nothing to move
+            if champion_or_none() == args.version:
+                logger.info("version %d is the champion already", args.version)
+                return
             with _model_client(args.model_url, args.model_host) as model:
                 wait_until_served(model, args.version, args.timeout)
         previous = set_champion(args.version, skip_gate=args.skip_gate)
@@ -362,11 +373,14 @@ def fetch_model(args: argparse.Namespace) -> None:
 
 def serve(args: argparse.Namespace) -> None:
     import uvicorn
+    from prometheus_client import start_http_server
 
     from stock_prediction.serving import create_app
 
     # Load before listening: a model without a signature must fail here, not on the first request
     app = create_app(args.name, args.model_dir)
+    # The gateway sends everything on the first port to the public
+    start_http_server(args.metrics_port, registry=app.state.metrics)
     # The probe and the gateway reach the pod, not only localhost
     uvicorn.run(app, host="0.0.0.0", port=args.port)  # noqa: S104
 
@@ -535,7 +549,7 @@ def build_parser() -> argparse.ArgumentParser:
     command = commands.add_parser(
         "check-staging", help="refuse a version that staging has not passed"
     )
-    command.add_argument("--version", type=int, required=True)
+    command.add_argument("--version", type=int, nargs="+", required=True)
     command.set_defaults(run=check_staging)
 
     command = commands.add_parser("promote", help="choose the model version that predicts")
@@ -573,6 +587,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     command.add_argument("--model-dir", type=Path, default=Path("/mnt/models"))
     command.add_argument("--port", type=int, default=8080)
+    command.add_argument("--metrics-port", type=int, default=9090)
     command.set_defaults(run=serve)
 
     command = commands.add_parser("api", help="answer the prediction for one symbol")

@@ -7,7 +7,7 @@ import pytest
 
 from stock_prediction.evaluation import score
 from stock_prediction.models import load_models
-from stock_prediction.tracking import EXPERIMENT, log_evaluation, version_tags
+from stock_prediction.tracking import EXPERIMENT, image_commit, log_evaluation, version_tags
 
 
 @pytest.fixture
@@ -82,4 +82,11 @@ def test_version_changes_with_any_single_value(tmp_path: Path) -> None:
 def test_the_image_says_which_commit_it_was_built_from(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("STOCK_PREDICTION_COMMIT", "0123456")
 
+    assert image_commit() == "0123456"
     assert version_tags([]) == {"git_dirty": "false", "mlflow.source.git.commit": "0123456"}
+
+
+def test_without_an_image_there_is_no_commit(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("STOCK_PREDICTION_COMMIT", raising=False)
+
+    assert image_commit() is None

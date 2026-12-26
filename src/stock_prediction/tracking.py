@@ -18,9 +18,14 @@ from stock_prediction.target import HORIZON
 EXPERIMENT = "evaluation"
 
 
-def _code_tags() -> dict[str, str]:
+def image_commit() -> str | None:
+    """The commit this image was built from, or None outside an image."""
     # Set in the image, which CI builds from a clean checkout and which has no Git
-    if commit := os.environ.get("STOCK_PREDICTION_COMMIT"):
+    return os.environ.get("STOCK_PREDICTION_COMMIT") or None
+
+
+def _code_tags() -> dict[str, str]:
+    if commit := image_commit():
         return {"git_dirty": "false", "mlflow.source.git.commit": commit}
     import git
 

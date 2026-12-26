@@ -129,8 +129,13 @@ def _features(pool: ConnectionPool, symbol: str) -> tuple[date, dict[str, Any]]:
 
 def _ask(model: httpx.Client, model_name: str, features: dict[str, Any]) -> tuple[float, int]:
     # The connection is already back in the pool: the model may take the whole timeout
+    path, body = f"/v1/models/{model_name}:predict", {"instances": [features]}
     try:
-        response = model.post(f"/v1/models/{model_name}:predict", json={"instances": [features]})
+        response = model.post(path, json=body)
+        if response.status_code == 503:
+            # The Gateway did not reach the pod. With a canary, it may choose the other version now
+            logger.warning("asking the model server again: %s", response.text[:500])
+            response = model.post(path, json=body)
     except httpx.RequestError as error:
         logger.error("the model server does not answer: %r", error)
         raise HTTPException(status_code=503, detail="the model server does not answer") from None
@@ -141,10 +146,10 @@ def _ask(model: httpx.Client, model_name: str, features: dict[str, Any]) -> tupl
         logger.error("the model server refused the features: %s", response.text[:500])
         raise HTTPException(status_code=502, detail="the model server refused the features")
     try:
-        body: object = response.json()
+        answer: object = response.json()
     except ValueError:
-        body = None
-    parsed = usable(body)
+        answer = None
+    parsed = usable(answer)
     if parsed is None:
         logger.error("the model server gave an unusable answer: %s", response.text[:500])
         raise HTTPException(status_code=502, detail="the model server gave an unusable answer")

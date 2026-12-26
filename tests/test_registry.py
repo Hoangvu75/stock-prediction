@@ -204,3 +204,50 @@ def test_check_staging_needs_the_gate_and_a_passed_verdict(data: pd.DataFrame) -
     registry.set_staging(version, "passed")
     registry.check_staging(version)
     assert _staging(version) == "passed"
+
+
+COMMIT = "abcdef0123456789"
+
+
+@pytest.mark.usefixtures("code_state")
+def test_an_unknown_image_is_refused_although_the_version_passed(
+    data: pd.DataFrame, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    version = register_lightgbm(data)
+    pass_gate(version)
+    registry.set_staging(version, "passed")
+    monkeypatch.setenv("STOCK_PREDICTION_COMMIT", COMMIT)
+
+    with pytest.raises(
+        registry.StagingNotPassedError,
+        match=r"this image \(commit abcdef0\) has not passed in staging yet",
+    ):
+        registry.check_staging(version)
+
+    other = register_lightgbm(data)
+    pass_gate(other)
+    registry.pass_staging(other)
+    registry.check_staging(version)
+    tags = mlflow.MlflowClient().get_registered_model(registry.MODEL_NAME).tags
+    assert tags[f"staging_{COMMIT[:12]}"] == "passed"
+
+    registry.set_staging(other, "failed")
+    registry.check_staging(version)
+    assert (
+        mlflow.MlflowClient()
+        .get_registered_model(registry.MODEL_NAME)
+        .tags[f"staging_{COMMIT[:12]}"]
+        == "passed"
+    )
+
+
+@pytest.mark.usefixtures("code_state")
+def test_without_a_commit_only_the_version_counts(
+    data: pd.DataFrame, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("STOCK_PREDICTION_COMMIT", raising=False)
+    version = register_lightgbm(data)
+    pass_gate(version)
+    registry.set_staging(version, "passed")
+
+    registry.check_staging(version)

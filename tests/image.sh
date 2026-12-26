@@ -42,6 +42,7 @@ PYTHON
 stock-prediction fetch-model mlflow://vn30-return-5d/1 /tmp/model
 stock-prediction serve --name vn30-return-5d --model-dir /tmp/model --port 8080 &
 python - <<'PYTHON'
+import os
 import time
 
 import httpx
@@ -57,6 +58,7 @@ for _ in range(60):
     time.sleep(0.5)
 else:
     raise SystemExit("the model server did not answer")
+assert httpx.get(url, timeout=5).json()["commit"] == os.environ["EXPECTED_COMMIT"]
 
 features = pd.read_parquet("data/features/features.parquet")
 expected = pd.read_parquet("data/predictions/2026-03-31.parquet")
@@ -71,5 +73,17 @@ answer = httpx.post(url + ":predict", json={"instances": instances}, timeout=30)
 assert answer.status_code == 200, answer.text
 assert answer.json()["predictions"] == expected["prediction"].tolist()
 assert answer.json()["model_version"] == 1
+metrics = httpx.get("http://127.0.0.1:9090/metrics", timeout=5)
+assert metrics.status_code == 200, metrics.text
+counted = [
+    line
+    for line in metrics.text.splitlines()
+    if line.startswith("model_requests_total{")
+    and 'status="200"' in line
+    and 'version="1"' in line
+]
+assert counted, metrics.text
+assert float(counted[0].rsplit(" ", 1)[1]) >= 1
+assert httpx.get("http://127.0.0.1:8080/metrics", timeout=5).status_code == 404
 PYTHON
 SCRIPT
