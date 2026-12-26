@@ -52,7 +52,7 @@ Model đang dùng qua đủ bảy điều, nhưng [đã không đoán được g
 
 ## Kết quả nằm ở đâu
 
-Lệnh `stock-prediction gate --version N` in ra từng dòng `PASS` hoặc `FAIL`, và thoát với mã lỗi 1 nếu trượt để pipeline tự dừng. Kết quả được gắn lên version trong MLflow bằng tag `gate`, kèm `gate_failed` là tên các điều bị trượt.
+Lệnh `stock-prediction gate --version N` in ra từng dòng `PASS` hoặc `FAIL`, và thoát với mã lỗi 1 nếu trượt để pipeline tự dừng. Kết quả được gắn lên version trong MLflow bằng tag `gate`. Version trượt có thêm tag `gate_failed`, ghi tên các điều bị trượt.
 
 `promote` đọc tag đó và từ chối mọi version chưa đạt. Khi rollback về một bản không có tag `passed`, thêm `--skip-gate`.
 

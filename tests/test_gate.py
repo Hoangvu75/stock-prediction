@@ -78,7 +78,7 @@ def test_a_healthy_version_passes_with_and_without_a_champion(data: pd.DataFrame
     assert failed(checks) == []
     assert checks["keeps up with champion"].detail == "no champion yet"
     assert checks["traceable"].detail == "commit 0123456, git_dirty false"
-    assert verdict(1) == ("passed", "")
+    assert verdict(1) == ("passed", None)
     assert registry.promote(1) is None
 
     checks = gate(register(data), data)
@@ -241,7 +241,7 @@ def test_only_the_latest_verdict_counts(data: pd.DataFrame) -> None:
     client.set_tag(run_id, "git_dirty", "false")
 
     assert failed(gate(version, data)) == []
-    assert verdict(version) == ("passed", "")
+    assert verdict(version) == ("passed", None)
     assert registry.promote(version) == version
     with pytest.raises(mlflow.MlflowException):
         registry.promote(version + 1)
