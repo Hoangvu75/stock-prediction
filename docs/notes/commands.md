@@ -185,7 +185,7 @@ argo -n pipeline get @latest                      # từng bước của lần c
 argo -n pipeline logs @latest | grep predict-     # bảng dự đoán
 ```
 
-Hoặc xem trên <http://workflows.localhost>. Trang đó chỉ để xem, các nút xóa và chạy lại đều bị từ chối.
+Hoặc xem trên <http://workflows.localhost>. Trên trang đó bạn cũng chạy được pipeline: **Workflow Templates** → chọn pipeline → **Submit**. **Resubmit** để chạy lại, **Stop** hoặc **Terminate** để dừng. Các nút **Retry**, **Delete** và **Update** bị từ chối.
 
 **Bước nào hỏng?** Đọc log của bước đó, dòng `ERROR` gần cuối:
 
@@ -227,6 +227,8 @@ Chạy bằng tay, khoảng hai đến năm phút:
 ```sh
 argo -n pipeline submit --from workflowtemplate/weekly --watch
 ```
+
+Hoặc bấm **Submit** trên <http://workflows.localhost/workflow-templates/pipeline/weekly>.
 
 ## Tự thực hành
 
