@@ -44,6 +44,8 @@ jobs:
   secrets:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    outputs:
+      code: ${{ steps.changes.outputs.code }}
     env:
       GITLEAKS_VERSION: 8.30.1
       GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
@@ -59,9 +61,20 @@ jobs:
           echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum --check
           tar -xzf gitleaks.tar.gz -C "$RUNNER_TEMP" gitleaks
       - run: '"$RUNNER_TEMP/gitleaks" git --redact --verbose'
+      # Here because this job has the history
+      - name: Did more change than the docs?
+        id: changes
+        env:
+          BEFORE: ${{ github.event.before || 'HEAD^1' }} # a pull request is checked out as a merge commit
+        run: |
+          code=true
+          if git diff --quiet "$BEFORE" HEAD -- . ':!docs' ':!*.md'; then code=false; fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
 
   image:
     needs: [lint, test, secrets]
+    # The docs are not in the image
+    if: needs.secrets.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
