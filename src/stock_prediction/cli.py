@@ -354,6 +354,20 @@ def backfill(args: argparse.Namespace) -> None:
             logger.warning("%s: no prediction for %s", session.date(), ", ".join(without))
 
 
+def materialize(args: argparse.Namespace) -> None:
+    import psycopg
+
+    from stock_prediction.online import MaterializeError
+    from stock_prediction.online import materialize as load
+
+    try:
+        with psycopg.connect(autocommit=True) as connection:
+            load(args.source, connection, args.session)
+    except MaterializeError as error:
+        logger.error("%s", error)
+        raise SystemExit(1) from None
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="stock-prediction")
     commands = parser.add_subparsers(required=True)
@@ -473,6 +487,15 @@ def build_parser() -> argparse.ArgumentParser:
     command.add_argument("--universe", type=Path, default=Path("config/universe.yaml"))
     command.add_argument("--output-dir", type=Path, default=Path("data/backfill"))
     command.set_defaults(run=backfill)
+
+    command = commands.add_parser(
+        "materialize", help="copy finished sessions from object storage into PostgreSQL"
+    )
+    command.add_argument("--source", required=True, help="s3:// or a folder of sessions")
+    command.add_argument(
+        "--session", type=date.fromisoformat, help="load this session again, even if it is stored"
+    )
+    command.set_defaults(run=materialize)
     return parser
 
 

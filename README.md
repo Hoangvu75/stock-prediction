@@ -77,6 +77,19 @@ Prices are never committed. Git only holds their hashes (`*.dvc` and `dvc.lock`)
 Cloudflare R2 bucket. With access to it, `uv run dvc pull` restores the exact data of any commit. Without access, start
 with `ingest`, which downloads the latest prices. Yahoo data is for personal use only.
 
+## Tests
+
+```sh
+uv run pytest
+```
+
+The tests that copy sessions into PostgreSQL need a database. Without `PGHOST` they are skipped. Start one with:
+
+```sh
+docker run --rm -d --name test-postgres -p 127.0.0.1:55432:5432 -e POSTGRES_PASSWORD=test postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+export PGHOST=127.0.0.1 PGPORT=55432 PGUSER=postgres PGPASSWORD=test PGDATABASE=postgres
+```
+
 ## Container image
 
 Every merge to `main` publishes `ghcr.io/hoangvu75/stock-prediction`, tagged with the commit; the cluster uses it by
