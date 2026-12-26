@@ -2464,6 +2464,7 @@ name = "stock-prediction"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "fastapi" },
     { name = "httpx" },
     { name = "lightgbm" },
     { name = "mlflow" },
@@ -2476,6 +2477,7 @@ dependencies = [
     { name = "scikit-learn" },
     { name = "tenacity" },
     { name = "tzdata" },
+    { name = "uvicorn" },
 ]
 
 [package.dev-dependencies]
@@ -2495,6 +2497,7 @@ dvc = [
 
 [package.metadata]
 requires-dist = [
+    { name = "fastapi", specifier = ">=0.168" },
     { name = "httpx", specifier = ">=0.29.0" },
     { name = "lightgbm", specifier = ">=4.7" },
     { name = "mlflow", specifier = ">=3.19" },
@@ -2507,6 +2510,7 @@ requires-dist = [
     { name = "scikit-learn", specifier = ">=1.10.0" },
     { name = "tenacity", specifier = ">=9.2.1" },
     { name = "tzdata", specifier = ">=2026.6" },
+    { name = "uvicorn", specifier = ">=0.58" },
 ]
 
 [package.metadata.requires-dev]

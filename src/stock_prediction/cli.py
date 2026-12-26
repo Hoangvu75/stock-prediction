@@ -284,6 +284,29 @@ def predict(args: argparse.Namespace) -> None:
     )
 
 
+def fetch_model(args: argparse.Namespace) -> None:
+    from stock_prediction.registry import GateNotPassedError
+    from stock_prediction.serving import InvalidUriError
+    from stock_prediction.serving import fetch_model as download
+
+    try:
+        download(args.uri, args.directory)
+    except (InvalidUriError, GateNotPassedError) as error:
+        logger.error("%s", error)
+        raise SystemExit(1) from None
+
+
+def serve(args: argparse.Namespace) -> None:
+    import uvicorn
+
+    from stock_prediction.serving import create_app
+
+    # Load before listening: a model without a signature must fail here, not on the first request
+    app = create_app(args.name, args.model_dir)
+    # The probe and the gateway reach the pod, not only localhost
+    uvicorn.run(app, host="0.0.0.0", port=args.port)  # noqa: S104
+
+
 def backfill(args: argparse.Namespace) -> None:
     """Predict the sessions that the daily pipeline missed, as it would have done then.
 
@@ -425,6 +448,19 @@ def build_parser() -> argparse.ArgumentParser:
     command.add_argument("--universe", type=Path, default=Path("config/universe.yaml"))
     command.add_argument("--output-dir", type=Path, default=Path("data/predictions"))
     command.set_defaults(run=predict)
+
+    command = commands.add_parser("fetch-model", help="download a gated model version")
+    command.add_argument("uri", help="mlflow://name/version")
+    command.add_argument("directory", type=Path)
+    command.set_defaults(run=fetch_model)
+
+    command = commands.add_parser("serve", help="serve a downloaded model")
+    command.add_argument(
+        "--name", required=True, help="name in the URLs, as in the InferenceService"
+    )
+    command.add_argument("--model-dir", type=Path, default=Path("/mnt/models"))
+    command.add_argument("--port", type=int, default=8080)
+    command.set_defaults(run=serve)
 
     command = commands.add_parser(
         "backfill", help="predict the sessions of the past that have no predictions"
