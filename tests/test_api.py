@@ -2,7 +2,6 @@ import json
 import logging
 from collections.abc import Callable, Iterator
 from datetime import date
-from functools import partial
 from pathlib import Path
 
 import httpx
@@ -14,11 +13,10 @@ import pytest
 from fastapi.testclient import TestClient
 from psycopg_pool import ConnectionPool
 
-from stock_prediction import api, online, registry, serving
+from stock_prediction import api, online
 from stock_prediction.features import FEATURES
-from stock_prediction.models import LightGbmModel
 from stock_prediction.target import HORIZON
-from tests.conftest import DAYS
+from tests.conftest import DAYS, pass_gate, register_lightgbm, served
 from tests.test_online import write_session
 
 SESSION = date(2026, 12, 25)
@@ -81,14 +79,10 @@ def test_end_to_end_matches_the_model_on_the_same_row(
     data: pd.DataFrame,
     tmp_path: Path,
 ) -> None:
-    version = registry.train_and_register(
-        data, [], "lightgbm", partial(LightGbmModel, n_estimators=5, num_leaves=4)
-    )
-    mlflow.MlflowClient().set_model_version_tag(
-        registry.MODEL_NAME, str(version), registry.GATE_TAG, registry.GATE_PASSED
-    )
+    version = register_lightgbm(data)
+    pass_gate(version)
     directory = tmp_path / "model"
-    serving.fetch_model(f"mlflow://{registry.MODEL_NAME}/{version}", directory)
+    model = served(version, directory, SERVICE)
     day = DAYS[-1].date()
     latest = data[data["date"] == DAYS[-1]]
     folder = tmp_path / "store" / day.isoformat()
@@ -109,7 +103,6 @@ def test_end_to_end_matches_the_model_on_the_same_row(
     expected = float(
         np.asarray(loaded.predict(row[list(FEATURES)]), dtype="float64").reshape(-1)[0]
     )
-    model = TestClient(serving.create_app(SERVICE, directory))
     with client_for(pool, model, SERVICE) as client:
         assert client.get("/docs").status_code == 200
         response = client.get("/predictions/AAA")

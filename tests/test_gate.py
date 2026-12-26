@@ -219,7 +219,7 @@ def test_nan_predictions_fail(data: pd.DataFrame) -> None:
 
 def test_only_the_latest_verdict_counts(data: pd.DataFrame) -> None:
     version = register(data)
-    with pytest.raises(registry.GateNotPassedError, match="--skip-gate"):
+    with pytest.raises(registry.GateNotPassedError, match="has not passed the gate"):
         registry.promote(version)
     run_id, tags = run_tags(version)
     client = mlflow.MlflowClient()

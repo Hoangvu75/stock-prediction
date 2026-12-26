@@ -22,6 +22,7 @@ CHAMPION = "champion"
 SINCE_TAG = "champion_since"
 GATE_TAG = "gate"
 GATE_PASSED = "passed"
+STAGING_TAG = "staging"
 
 
 class UncommittedCodeError(Exception):
@@ -34,6 +35,10 @@ class NoChampionError(Exception):
 
 class GateNotPassedError(Exception):
     """The version has not passed the gate, so it may not become the champion."""
+
+
+class StagingNotPassedError(Exception):
+    """The version has not passed in staging, so it may not go to production."""
 
 
 def _requirements(*packages: str) -> list[str]:
@@ -98,18 +103,37 @@ def train_and_register(
         return _register(model, infer_signature(example[list(FEATURES)], model.predict(example)))
 
 
+def set_staging(version: int, verdict: str) -> None:
+    mlflow.MlflowClient().set_model_version_tag(MODEL_NAME, str(version), STAGING_TAG, verdict)
+
+
+def check_gate(version: int) -> None:
+    tags = mlflow.MlflowClient().get_model_version(MODEL_NAME, str(version)).tags
+    verdict = tags.get(GATE_TAG)
+    if verdict != GATE_PASSED:
+        raise GateNotPassedError(
+            f"version {version} has not passed the gate (verdict: {verdict or 'not checked'}); "
+            f"see `stock-prediction gate --version {version}`"
+        )
+
+
+def check_staging(version: int) -> None:
+    check_gate(version)
+    tags = mlflow.MlflowClient().get_model_version(MODEL_NAME, str(version)).tags
+    staging = tags.get(STAGING_TAG)
+    if staging != GATE_PASSED:
+        raise StagingNotPassedError(
+            f"version {version} has not passed in staging (verdict: {staging or 'not checked'}); "
+            "set it in apps/model/environments/staging.yaml of stock-prediction-gitops first"
+        )
+
+
 def promote(version: int, *, skip_gate: bool = False) -> int | None:
     """Make a version the champion and return the previous one, if there was one."""
     client = mlflow.MlflowClient()
-    tags = client.get_model_version(MODEL_NAME, str(version)).tags
     if not skip_gate:
-        verdict = tags.get(GATE_TAG)
-        if verdict != GATE_PASSED:
-            raise GateNotPassedError(
-                f"version {version} has not passed the gate (verdict: {verdict or 'not checked'}); "
-                f"see `stock-prediction gate --version {version}`. Use --skip-gate only for a "
-                "rollback"
-            )
+        check_gate(version)
+    tags = client.get_model_version(MODEL_NAME, str(version)).tags
     alias = client.get_registered_model(MODEL_NAME).aliases.get(CHAMPION)
     # A number from a local store, but text from a server
     previous = None if alias is None else int(alias)

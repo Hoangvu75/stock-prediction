@@ -53,7 +53,7 @@ uv run dvc repro                                # the four steps above, skipping
 uv run stock-prediction tune                    # optional: searches hyperparameters with Optuna, writes params.yaml
 uv run stock-prediction train                   # registers a new LightGBM version; needs a clean Git tree
 uv run stock-prediction gate --version 1        # the checks a version must pass before it is used
-uv run stock-prediction promote --version 1     # makes it the champion, also used to roll back
+uv run stock-prediction promote --version 1 --unserved  # makes it the champion, also used to roll back
 uv run stock-prediction predict                 # 5-session forecasts by the champion
 ```
 

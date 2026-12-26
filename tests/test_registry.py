@@ -11,6 +11,7 @@ from stock_prediction import registry
 from stock_prediction.evaluation import HOLDOUT_START
 from stock_prediction.features import FEATURES
 from stock_prediction.models import LightGbmModel, LinearModel, ZeroReturn
+from tests.conftest import pass_gate, register_lightgbm
 
 DAYS = pd.bdate_range("2025-01-01", "2026-01-30")
 
@@ -167,3 +168,39 @@ def test_the_champion_of_a_moment_in_the_past(
     assert champion_at("2027-01-01T19:00:00+07:00") == 1
     tags = mlflow.MlflowClient().get_model_version(registry.MODEL_NAME, "1").tags
     assert tags["champion_since"] == "2026-12-21T10:00:00+07:00 2026-12-25T10:00:00+07:00"
+
+
+def _staging(version: int) -> str | None:
+    tags = mlflow.MlflowClient().get_model_version(registry.MODEL_NAME, str(version)).tags
+    return tags.get(registry.STAGING_TAG)
+
+
+@pytest.mark.usefixtures("code_state")
+def test_check_staging_needs_the_gate_and_a_passed_verdict(data: pd.DataFrame) -> None:
+    version = register_lightgbm(data)
+
+    with pytest.raises(registry.GateNotPassedError, match="has not passed the gate"):
+        registry.check_staging(version)
+    with pytest.raises(registry.GateNotPassedError, match="not checked"):
+        registry.check_staging(version)
+
+    pass_gate(version)
+    with pytest.raises(
+        registry.StagingNotPassedError, match="has not passed in staging"
+    ) as missing:
+        registry.check_staging(version)
+    assert "staging.yaml of stock-prediction-gitops" in str(missing.value)
+    assert "not checked" in str(missing.value)
+
+    registry.set_staging(version, "checking")
+    assert _staging(version) == "checking"
+    with pytest.raises(registry.StagingNotPassedError, match="verdict: checking"):
+        registry.check_staging(version)
+
+    registry.set_staging(version, "failed")
+    with pytest.raises(registry.StagingNotPassedError, match="verdict: failed"):
+        registry.check_staging(version)
+
+    registry.set_staging(version, "passed")
+    registry.check_staging(version)
+    assert _staging(version) == "passed"

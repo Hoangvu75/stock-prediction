@@ -295,3 +295,52 @@ def test_only_the_session_date_is_taken_from_the_feature_history(
     assert isinstance(row[0], dict)
     # The file also has the day before, with ret_1 = -1
     assert row[0]["ret_1"] == 0.1
+
+
+def test_latest_features_takes_the_newest_session_and_only_predicted_symbols(
+    tmp_path: Path,
+) -> None:
+    older = [0.1 + 0.2, -0.14090909090909087]
+    newer = [1e-17, 0.30000000000000004]
+    write_session(
+        tmp_path,
+        "2026-12-24",
+        ["AAA", "BBB"],
+        feature_columns={"odd": older, "rsi_14": [50.0, 51.0]},
+    )
+    write_session(
+        tmp_path,
+        "2026-12-25",
+        ["AAA"],
+        feature_symbols=["AAA", "CCC"],
+        feature_columns={"odd": newer, "rsi_14": [40.0, 41.0]},
+    )
+
+    day, frame = online.latest_features(str(tmp_path))
+
+    assert day == date(2026, 12, 25)
+    assert list(frame.columns) == ["symbol", "date", "odd", "rsi_14"]
+    assert list(frame["symbol"]) == ["AAA"]
+    assert bits(float(frame["odd"].iloc[0])) == bits(newer[0])
+    assert bits(float(frame["rsi_14"].iloc[0])) == bits(40.0)
+    # The file also has the day before; only the session itself is kept
+    assert frame["date"].iloc[0] == pd.Timestamp("2026-12-25")
+
+
+def test_latest_features_without_a_session_is_an_error(tmp_path: Path) -> None:
+    with pytest.raises(online.MaterializeError, match="no session"):
+        online.latest_features(str(tmp_path))
+
+
+def test_latest_features_refuses_a_predicted_symbol_without_features(tmp_path: Path) -> None:
+    write_session(tmp_path, "2026-12-25", ["AAA", "BBB"], feature_symbols=["AAA"])
+
+    with pytest.raises(online.MaterializeError, match="no features for BBB"):
+        online.latest_features(str(tmp_path))
+
+
+def test_latest_features_refuses_a_session_without_symbols(tmp_path: Path) -> None:
+    write_session(tmp_path, "2026-12-25", [])
+
+    with pytest.raises(online.MaterializeError, match="no symbols"):
+        online.latest_features(str(tmp_path))

@@ -1,16 +1,22 @@
+import json
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from functools import partial
 from pathlib import Path
 from uuid import uuid4
 
+import httpx
+import mlflow
 import numpy as np
 import pandas as pd
 import psycopg
 import pytest
+from fastapi.testclient import TestClient
 from psycopg import sql
 
-from stock_prediction import registry
+from stock_prediction import registry, rollout, serving
 from stock_prediction.features import FEATURES
+from stock_prediction.models import LightGbmModel
 
 DAYS = pd.bdate_range("2025-01-01", "2026-01-30")
 
@@ -84,3 +90,68 @@ def code_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         registry, "version_tags", lambda files: {"git_dirty": "false", "features_md5": "abc"}
     )
+
+
+def register_lightgbm(data: pd.DataFrame) -> int:
+    return registry.train_and_register(
+        data, [], "lightgbm", partial(LightGbmModel, n_estimators=5, num_leaves=4)
+    )
+
+
+def pass_gate(version: int) -> None:
+    mlflow.MlflowClient().set_model_version_tag(
+        registry.MODEL_NAME, str(version), registry.GATE_TAG, registry.GATE_PASSED
+    )
+
+
+def served(version: int, directory: Path, name: str) -> TestClient:
+    serving.fetch_model(f"mlflow://{registry.MODEL_NAME}/{version}", directory)
+    return TestClient(serving.create_app(name, directory))
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    now = [0.0]
+
+    def advance(seconds: float) -> None:
+        now[0] += seconds
+
+    monkeypatch.setattr(rollout, "monotonic", lambda: now[0])
+    monkeypatch.setattr(rollout, "sleep", advance)
+    return now
+
+
+class Rewrite(httpx.BaseTransport):
+    def __init__(
+        self,
+        inner: httpx.BaseTransport,
+        change: Callable[[httpx.Request, httpx.Response], httpx.Response] | None = None,
+        rewrite: Callable[[dict[str, object]], dict[str, object]] | None = None,
+    ) -> None:
+        self.inner = inner
+        self.change = change
+        self.rewrite = rewrite
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        if self.rewrite is not None and request.method == "POST":
+            payload = json.loads(request.content)
+            payload["instances"] = [self.rewrite(dict(row)) for row in payload["instances"]]
+            headers = [
+                (key, value)
+                for key, value in request.headers.multi_items()
+                if key.lower() != "content-length"
+            ]
+            request = httpx.Request(
+                request.method,
+                request.url,
+                headers=headers,
+                content=json.dumps(payload).encode(),
+            )
+        response = self.inner.handle_request(request)
+        if self.change is None:
+            return response
+        response.read()
+        return self.change(request, response)
+
+    def close(self) -> None:
+        self.inner.close()
