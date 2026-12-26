@@ -195,7 +195,8 @@ Hoặc xem trên <http://workflows.localhost>. Trên trang đó bạn cũng ch�
 | `ingest` | Giá hôm nay chưa đủ, log ghi rõ thiếu mã nào | Pipeline đã tự thử lại trong một tiếng rưỡi. Chạy lại khi DNSE có giá. Nếu luôn thiếu đúng một mã, kiểm tra xem mã đó có bị ngừng giao dịch không |
 | `validate` | Giá sai, log ghi rõ mã và ngày | Như [mục 5](#5-pipeline-báo-lỗi): chờ nguồn sửa rồi chạy lại, đừng nới luật cho qua |
 | `predict` | Chưa có `champion`, hoặc model không nhận đúng các feature hiện tại | [Mục 3](#3-ra-model-mới), hoặc rollback theo [mục 4](#4-model-mới-tệ-quay-về-bản-cũ) |
-| `publish` | `AccessDenied`: token R2 thiếu quyền ghi hoặc sai bucket | Sửa quyền của token trên Cloudflare. Nếu token đổi key thì cập nhật secret `pipeline/r2` trong Vault |
+| `publish`, `published`, `publish-backfill` | `AccessDenied`: token R2 thiếu quyền ghi hoặc sai bucket | Sửa quyền của token trên Cloudflare. Nếu token đổi key thì cập nhật secret `pipeline/r2` trong Vault |
+| `backfill` | `no version was the champion at ...`: không biết tối hôm đó version nào là `champion` | Dự đoán hôm nay đã lưu xong, không gấp. Xem tag `champion_since` của các version trên MLflow |
 
 **Chạy lại bằng tay**, trong tối hôm đó:
 
@@ -204,6 +205,14 @@ argo -n pipeline submit --from workflowtemplate/daily -p session=$(date +%F) --w
 ```
 
 Chạy bao nhiêu lần cũng được, kết quả của phiên đó bị ghi đè chứ không nhân đôi.
+
+**Máy tắt mấy ngày?** Không phải làm gì. Lần chạy kế tiếp tự dự đoán luôn các phiên bị thiếu, bằng version là `champion` của từng tối đó. Xem nó đã bù những phiên nào:
+
+```sh
+argo -n pipeline logs @latest | grep 'backfill-.*cli'
+```
+
+Vì sao không dùng `champion` hôm nay: [chạy bù](daily-pipeline.md#chạy-bù-backfill).
 
 ## 9. Duyệt model mới mỗi tuần
 
@@ -232,7 +241,7 @@ Hoặc bấm **Submit** trên <http://workflows.localhost/workflow-templates/pip
 
 ## Tự thực hành
 
-Bắt đầu khi `git status` báo sạch. Đọc đề, tự gõ lệnh từ trí nhớ, bí mới mở đáp án. Bài 1 và 2 nên làm mỗi ngày có giao dịch; bài 3 đến 8 mỗi tuần một lần.
+Bắt đầu khi `git status` báo sạch. Đọc đề, tự gõ lệnh từ trí nhớ, bí mới mở đáp án. Bài 1 và 2 nên làm mỗi ngày có giao dịch; bài 3 đến 9 mỗi tuần một lần.
 
 **Bài 1. Một ngày bình thường.** Kiểm tra đầu ngày, lấy giá mới và lưu lại đầy đủ.
 Đạt khi: `git status` sạch và `dvc status -c` báo `in sync`.
@@ -349,6 +358,24 @@ Trước khi xem, hãy đoán mỗi lần sẽ dừng ở bước nào. Sau đó
 
 </details>
 
+**Bài 9. Bù một phiên cũ.** Bài này chỉ ghi vào `/tmp`, không đụng đến R2. Giả vờ rằng lần cuối pipeline chạy là 18/12/2026, rồi bù các phiên sau đó:
+
+```sh
+echo '2026-12-18/predictions.parquet' > /tmp/published.txt
+uv run stock-prediction backfill --published /tmp/published.txt --output-dir /tmp/backfill
+```
+
+Trước khi chạy, đoán xem lệnh sẽ bù những phiên nào, và bằng version nào. Rồi mở MLflow, xem tag `champion_since` của `champion`.
+Đạt khi: giải thích được vì sao lệnh từ chối dù đang có `champion`, và chuyện gì sai nếu nó cứ dùng `champion` hôm nay.
+
+<details><summary>Đáp án</summary>
+
+Lệnh tìm ra đúng các phiên thiếu, bắt đầu từ 21/12, rồi dừng với `no version was the champion at 2026-12-21 19:00`. Thời điểm sớm nhất ghi trong `champion_since` là 26/12/2026, nên không biết tối 21/12 phải dùng version nào.
+
+`champion` hôm nay đã học giá của những ngày sau 21/12. Cho nó đoán phiên 21/12 là để nó thi một đề đã xem đáp án: điểm sẽ đẹp giả tạo.
+
+</details>
+
 ## Thông báo hay gặp
 
 | Thông báo | Nghĩa là gì | Cách xử lý |
@@ -362,7 +389,8 @@ Trước khi xem, hãy đoán mỗi lần sẽ dừng ở bước nào. Sau đó
 | `DNSE_API_KEY and DNSE_API_SECRET must be set...` | Không tìm thấy key DNSE | Kiểm tra `~/.config/stock-prediction/dnse.env` |
 | `Unable to locate credentials` | DVC chưa có key của R2 | Xem phần R2 trong [dvc.md](dvc.md) |
 | `no prices for ... yet` | DNSE chưa có giá của phiên đó | Chờ, rồi chạy lại. Xem [mục 8](#8-pipeline-hằng-ngày) |
-| `DNSE only knows the sessions from ... to ...` | Lịch của DNSE không có ngày đã qua | Hiện chỉ chạy được phiên hôm nay. Chạy bù ngày cũ là phần 6 của Phase 3 |
+| `DNSE only knows the sessions from ... to ...` | Lịch của DNSE không có ngày đã qua | Chỉ chạy được phiên hôm nay. Phiên cũ bị thiếu thì lần chạy kế tiếp tự bù |
+| `no version was the champion at ...` | `backfill` không biết tối hôm đó version nào là `champion` | [Chạy bù](daily-pipeline.md#chạy-bù-backfill) |
 | `expected 'url' for dictionary value` | Đang ở commit cũ, trước khi project dùng R2. Model version 1 và 2 thuộc loại này | `git switch main` |
 
 ## Những lệnh không nằm ở đây

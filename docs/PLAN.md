@@ -1,6 +1,6 @@
 # Stock Prediction MLOps: kế hoạch
 
-Cập nhật: 2026-12-26. Trạng thái: **đang ở Phase 3, phần 6 trên 6**. Xem [bảng tiến độ](#đang-ở-đâu).
+Cập nhật: 2026-12-26. Trạng thái: **xong Phase 3, tiếp theo là Phase 4**. Xem [bảng tiến độ](#đang-ở-đâu).
 
 ## 1. Mục tiêu
 
@@ -164,8 +164,8 @@ Mỗi phase chỉ xong khi đạt hết điều kiện ở mục "Xong khi".
 | 0. Nền tảng dev | Repo, test, CI | ✅ 2026-12-23 |
 | 1. ML chạy ở local | Từ giá thô đến dự đoán, bằng lệnh gõ tay | ✅ 2026-12-24 |
 | 2. Platform bằng GitOps | Cluster có sẵn MLflow, Vault, backup, monitoring | ✅ 2026-12-25 |
-| **3. Pipeline trong cluster** | **Các lệnh của Phase 1 tự chạy theo lịch** | **Xong 5 trên 6 phần** |
-| 4. Serving | API trả dự đoán, đổi model bằng pull request | |
+| 3. Pipeline trong cluster | Các lệnh của Phase 1 tự chạy theo lịch | ✅ 2026-12-26 |
+| **4. Serving** | **API trả dự đoán, đổi model bằng pull request** | **Tiếp theo** |
 | 5. Giám sát và train lại | Biết khi nào model xuống phong độ | |
 | 6. Hardening | Image có chữ ký, quyền tối thiểu, load test | |
 | 7. Feast (mở rộng) | Feature store | |
@@ -239,7 +239,7 @@ Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính,
 | 3. Đóng gói | CI build image chứa code, scan lỗ hổng, push lên GHCR theo digest | không có | ✅ |
 | 4. Luồng hằng ngày | Chiều tối mỗi ngày giao dịch: tải giá, kiểm tra, tính feature, dự đoán | `ingest` → `validate` → `features` → `predict` | ✅ |
 | 5. Luồng hằng tuần | Cuối tuần: chụp lại dữ liệu, train, đưa qua gate | `dvc add`, `dvc push` → `train` → `gate` | ✅ |
-| 6. Chạy bù (backfill) | Máy tắt mấy ngày thì chạy lại đúng những ngày bị thiếu | `ingest --end`, `predict` | |
+| 6. Chạy bù (backfill) | Máy tắt mấy ngày thì lần chạy kế tiếp tự dự đoán luôn các phiên bị thiếu | `backfill` (mới) | ✅ |
 
 Hết Phase 3, việc còn lại của bạn là đọc kết quả, xử lý khi pipeline dừng, và quyết định có `promote` hay không. Sang Phase 4, quyết định đó thành một pull request.
 
@@ -269,7 +269,15 @@ Ghi chú: [notes/daily-pipeline.md](notes/daily-pipeline.md).
 
 Ghi chú: [notes/weekly-pipeline.md](notes/weekly-pipeline.md).
 
-**Xong khi:** pipeline tự chạy theo lịch, chạy bù được một ngày bất kỳ, model kém hoặc hỏng bị gate chặn.
+**Phần 6, chạy bù.**
+
+- Không có pipeline riêng. Một lần tải giá đã có đủ mọi ngày, nên pipeline hằng ngày tự bù hết các phiên thiếu ở những bước cuối, sau khi dự đoán hôm nay đã lưu xong.
+- Mỗi phiên bù dùng version là `champion` của đúng tối hôm đó, ghi trong tag `champion_since`. `champion` hôm nay đã học giá của những ngày sau phiên đó, dùng nó là leakage.
+- Lỡ lịch thì Grafana hiện cảnh báo `PipelineDidNotRun`.
+
+Ghi chú: [chạy bù](notes/daily-pipeline.md#chạy-bù-backfill).
+
+**Xong khi:** pipeline tự chạy theo lịch, chạy bù được các phiên bị thiếu, model kém hoặc hỏng bị gate chặn. ✅ Lần chạy đầu tiên theo lịch trên cluster thật là 19:00 thứ Hai 28/12/2026.
 
 ### Phase 4: Serving và đưa model lên production
 
@@ -372,3 +380,4 @@ Ghi chú: [notes/weekly-pipeline.md](notes/weekly-pipeline.md).
 - 2026-12-25: Phase 3, phần 3. CI build image, chạy trọn pipeline bằng giá giả trong image đó, quét lỗ hổng bằng Trivy, rồi push lên GHCR khi merge. Commit được ghi vào image lúc build. `predict` chạy từ image cho kết quả giống hệt chạy ở local. Trivy chỉ chặn lỗ hổng đã có bản vá; hiện còn 54 lỗ hổng mức cao chưa có bản vá, gần hết thuộc hệ điều hành Debian.
 - 2026-12-25: Phase 3, phần 4. Pipeline hằng ngày chạy trên cluster, cho ra đúng dự đoán của lệnh gõ tay, khớp cả 30 mã. Lần chạy đầu dừng ở bước cuối vì token R2 chỉ có quyền đọc; sửa quyền xong thì bước đó tự thử lại và thành công. Hai lỗi chỉ lộ ra khi chạy thử: Argo CD báo `Synced` nhưng không nhận ra thay đổi trong workflow khi dùng `ServerSideApply`, và Argo Workflows phải hỏi registry nếu manifest không ghi rõ `command`. Tối hôm đó giá SAB trong quá khứ bị tính lại, đúng lý do phải tải lại toàn bộ lịch sử mỗi ngày.
 - 2026-12-26: Phase 3, phần 5. Pipeline hằng tuần chạy trên cluster, cho ra version 5 và đạt gate. Dựng lại model chỉ từ tag dữ liệu thì được file giống hệt từng byte. `rank_ic` là 0,0398 thay vì 0,0417 dù không đổi công thức: SAB chia cổ tức nên lịch sử giá bị nhân lại, và chỉ phần làm tròn cũng đủ làm cây quyết định khác đi. Thử 120 lần chia cổ tức ngẫu nhiên, điểm lệch khoảng 0,0017 mỗi lần, nên giữ mức cho phép 0,005 của gate.
+- 2026-12-26: Phase 3, phần 6, và hết Phase 3. Pipeline hằng ngày tự bù các phiên bị thiếu. Ban đầu định chạy lại pipeline cho từng ngày; bỏ cách đó vì giá và feature của mọi ngày đã có trong lần tải mới nhất, chỉ dự đoán là theo từng phiên. Thử trên cluster riêng: thiếu bốn phiên, có đổi `champion` ở giữa, dự đoán bù giống hệt dự đoán tính từ dữ liệu bị cắt tại từng phiên.

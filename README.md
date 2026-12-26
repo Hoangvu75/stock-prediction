@@ -6,7 +6,7 @@ It runs on Kubernetes and is deployed entirely through GitOps.
 The model is deliberately simple. The focus is the system around it: data validation, versioning,
 automated training, canary releases, monitoring and retraining.
 
-> **Status:** Phases 1 and 2 are done: the pipeline runs locally from price ingestion to predictions, and a local Kubernetes cluster runs MLflow, Vault, database backups and monitoring through GitOps. Phase 3 is in progress: the cluster now predicts by itself every trading day and trains a new model every weekend; backfill comes next.
+> **Status:** Phases 1 to 3 are done: the pipeline runs locally from price ingestion to predictions, and a local Kubernetes cluster runs MLflow, Vault, database backups and monitoring through GitOps. Pipelines in the cluster predict every trading day, fill in the sessions they missed, and train a new model every weekend. Serving the predictions through an API comes next.
 >
 > The model ranked stocks slightly better than chance on 2022–2025, but showed no skill in the final check on 2026 ([details](docs/notes/backtest.md), Vietnamese).
 >

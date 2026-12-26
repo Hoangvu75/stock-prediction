@@ -10,6 +10,7 @@
 | `features` | `features` | Tính feature |
 | `predict` | `predict` | Lấy `champion` từ MLflow, dự đoán lợi suất 5 phiên tới |
 | `publish` | không có | Cất giá, feature và dự đoán lên R2 |
+| `published`, `backfill`, `publish-backfill` | `backfill` | Tìm các phiên trước đây chưa có dự đoán, dự đoán bù, cất lên R2 |
 
 Pipeline này **không train**. Nó dùng `champion` có sẵn. Train là việc của luồng hằng tuần.
 
@@ -75,6 +76,28 @@ Khi dừng hẳn, cảnh báo `PipelineFailed` hiện trên Grafana cho đến k
 
 ## Nếu máy tắt lúc 19:00
 
-Bật máy trước 23:30 thì pipeline tự chạy bù trong tối đó. Sau đó thì ngày ấy bị bỏ lỡ, cho đến khi có phần chạy bù (phần 6 của Phase 3).
+Bật máy trước 23:30 thì pipeline vẫn chạy trong tối đó. Muộn hơn thì phiên ấy bị bỏ lỡ, Grafana hiện cảnh báo `PipelineDidNotRun`, và lần chạy kế tiếp sẽ tự bù. Bạn không phải làm gì.
+
+## Chạy bù (backfill)
+
+Backfill là làm lại cho những ngày đã qua phần việc mà pipeline đã bỏ lỡ.
+
+**Thiếu 100 phiên cũng chỉ cần một lần chạy.** Mỗi lần `ingest` tải toàn bộ lịch sử, nên giá và feature của những ngày thiếu đã có sẵn trong lần tải mới nhất. Feature của một phiên chỉ dùng giá từ phiên đó trở về trước, nên tính hôm nay hay tính đúng tối hôm đó đều ra như nhau, trừ phần làm tròn khi có mã chia cổ tức. Chỉ có dự đoán là phải làm riêng cho từng phiên.
+
+**Dự đoán cho ngày đã qua thì để làm gì?** Không phải để mua bán, mà để chấm điểm model. Năm phiên sau mỗi dự đoán, ta biết giá thật và so được. Phase 5 làm việc này mỗi ngày. Thiếu vài phiên thì điểm của những tuần đó tính trên ít dữ liệu hơn.
+
+### Phải dùng model của tối hôm đó
+
+Ví dụ: máy tắt cả tuần 21–25/12. Sáng thứ Bảy 26/12 bạn bật máy, train model mới và cho nó làm `champion`. Bây giờ cần bù phiên 21/12. Dùng model nào?
+
+- Đáp án của phiên 21/12 là giá thay đổi bao nhiêu từ 21/12 đến 28/12.
+- Model mới đã học đáp án của phiên 18/12, tức là giá thay đổi bao nhiêu từ 18/12 đến **25/12**.
+- Vậy model mới đã thấy giá các ngày 21 đến 25/12, gần hết quãng thời gian mà nó phải đoán.
+
+Đây là leakage, giống việc cho học sinh thi lại một đề đã xem gần hết đáp án. Điểm của phiên bù sẽ đẹp hơn khả năng thật, và không có lỗi nào hiện ra.
+
+Vì vậy `backfill` dùng version đang là `champion` lúc 19:00 của đúng phiên đó, chứ không phải `champion` hôm nay. MLflow không lưu lịch sử của `champion`, nên mỗi lần `promote`, thời điểm được ghi vào tag `champion_since` của version. Nếu tối hôm đó chưa có `champion` nào, `backfill` từ chối.
+
+Đã kiểm tra trên một cluster thử: thiếu bốn phiên, giữa chừng có đổi `champion`. Dự đoán bù giống hệt dự đoán tính từ dữ liệu bị cắt tại đúng từng phiên.
 
 Khai báo của pipeline: [apps/pipeline/daily.yaml](https://github.com/Hoangvu75/stock-prediction-gitops/blob/main/apps/pipeline/daily.yaml).
