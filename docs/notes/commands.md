@@ -418,7 +418,7 @@ So con số với dòng BSR của `uv run stock-prediction predict`. Sau đó m�
 
 Con số trùng với `predict`, vì cùng model, cùng feature, cùng thư viện.
 
-1. Trả về `422` với `missing ret_60; unknown return_60`. Server biết model cần đúng những feature nào. Nếu không chặn, LightGBM coi `ret_60` là ô trống và vẫn đoán: ở phiên 25/12/2026 là +2,73% thay vì +4,71%.
+1. Trả về `422` với `missing ret_60; unknown return_60`. Server biết model cần đúng những feature nào. Bản thân LightGBM không biết điều đó: nó chỉ đếm đủ 18 cột, không đọc tên cột. Gửi đủ 18 cột sai thứ tự thì nó vẫn đoán, và đoán sai ([số đo](model-server.md#lỗi-đặc-trưng-trainingserving-skew)).
 2. Vẫn trả về một dự đoán, gần như không khác số đúng. 5000 là một con số hợp lệ, và server không biết RSI chỉ từ 0 đến 100. Đây là lý do dữ liệu phải được kiểm tra ngay khi tạo ra, ở bước `validate` và `features`. Trông chờ model tự phát hiện thì quá muộn.
 
 </details>

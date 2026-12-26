@@ -294,7 +294,7 @@ Ghi chú: [chạy bù](notes/daily-pipeline.md#chạy-bù-backfill).
 
 **Phần 1, model server.**
 
-- Không dùng runtime LightGBM có sẵn của KServe. Nó chạy LightGBM 4.6 trong khi ta train bằng 4.7, chỉ đọc file `.bst`, và không kiểm tra feature gửi vào có đủ hay không. Ta khai báo `ServingRuntime` riêng, chạy bằng chính image đã train model.
+- Không dùng runtime LightGBM có sẵn của KServe. Nó chạy LightGBM 4.6 trong khi ta train bằng 4.7, chỉ đọc file `.bst`, và vẫn dự đoán khi một feature bị trống hoặc bị gõ thừa. Ta khai báo `ServingRuntime` riêng, chạy bằng chính image đã train model.
 - KServe lấy model từ registry của MLflow theo số version, ví dụ `mlflow://vn30-return-5d/5`. Version chưa qua gate thì bị từ chối.
 - Đầu vào thiếu, thừa hoặc sai kiểu thì báo lỗi, không dự đoán.
 

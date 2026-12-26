@@ -36,8 +36,17 @@ Skew là khi lúc train và lúc phục vụ làm khác nhau một chút. Model 
 | Khác nhau ở đâu | Ví dụ | Ta chặn bằng cách nào |
 |---|---|---|
 | Phiên bản thư viện | Runtime có sẵn của KServe dùng LightGBM 4.6, ta train bằng 4.7 | Phục vụ bằng chính image đã train |
-| Feature gửi vào | Quên `ret_60`. LightGBM coi là ô trống và vẫn đoán: BSR còn +2,73% thay vì +4,71% | Thiếu, thừa hoặc sai kiểu thì trả lỗi 422, ghi rõ tên feature |
+| Feature gửi vào | Đủ 18 feature nhưng sai thứ tự, hoặc `ret_60` bị để trống. LightGBM vẫn đoán | Đọc theo tên chứ không theo thứ tự. Thiếu, thừa, trống hoặc sai kiểu thì trả lỗi 422, ghi rõ tên feature |
 | Cách tính feature | Lúc train tính trung bình 20 phiên, API tính 20 ngày lịch | Một package tính feature dùng cho mọi nơi |
+
+LightGBM chỉ đếm **số cột**, không đọc tên cột. Thử với BSR, đưa thẳng vào LightGBM:
+
+| Đưa vào | LightGBM trả về |
+|---|---|
+| Đúng 18 feature | +4,71% |
+| Đủ 18, nhưng đảo ngược thứ tự | **+4,09%**, không báo lỗi |
+| Đủ 18, nhưng `ret_60` để trống (NaN) | **+2,73%**, không báo lỗi |
+| Bỏ hẳn cột `ret_60`, còn 17 | Báo lỗi vì thiếu cột |
 
 Đã kiểm tra: dự đoán qua server trùng tuyệt đối với dự đoán của `predict`.
 
