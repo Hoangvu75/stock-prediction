@@ -1,5 +1,6 @@
 import json
 import logging
+import os
 from collections.abc import Callable
 from datetime import date, datetime, tzinfo
 from pathlib import Path
@@ -588,3 +589,36 @@ def test_backfill_predicts_as_the_daily_pipeline_would_have(
     with pytest.raises(SystemExit, match="1"):
         run("backfill", *backfill, "--published", "published.txt", "--output-dir", "early")
     assert "no version was the champion at 2026-03-19 19:00" in caplog.text
+
+
+def test_materialize_requires_a_source(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("sys.argv", ["prog", "materialize"])
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    assert exit_info.value.code == 2
+
+
+def test_materialize_missing_session_exits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    if not os.environ.get("PGHOST"):
+        pytest.skip("PostgreSQL is not configured")
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "prog",
+            "materialize",
+            "--source",
+            str(tmp_path),
+            "--session",
+            "2026-12-25",
+        ],
+    )
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    assert exit_info.value.code == 1
+    assert "source has no session 2026-12-25" in caplog.text
