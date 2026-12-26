@@ -19,6 +19,7 @@ MLflow chạy trên cluster, nên máy phải bật cluster và đặt biến `M
 | [7. Model này từ đâu ra?](#7-model-này-từ-đâu-ra) | MLflow → commit → `git switch --detach` → `dvc pull` |
 | [8. Pipeline hằng ngày](#8-pipeline-hằng-ngày) | `argo list` → `argo get` → `argo logs` → `argo submit` |
 | [9. Duyệt model mới mỗi tuần](#9-duyệt-model-mới-mỗi-tuần) | `argo list --prefix weekly` → `argo logs` → `promote` |
+| [10. Hỏi model đang chạy](#10-hỏi-model-đang-chạy) | `curl .../v1/models/vn30-return-5d` |
 
 Cluster tự dự đoán mỗi tối, và mỗi thứ Bảy tự làm việc 2 cùng phần `train`, `gate` của việc 3. Phần còn lại là của bạn: quyết định dùng model nào, xử lý khi hỏng, và thử cải tiến. Bạn chỉ còn tự gõ việc 2 và 3 khi luyện tập hoặc khi thử ý tưởng mới.
 
@@ -239,9 +240,26 @@ argo -n pipeline submit --from workflowtemplate/weekly --watch
 
 Hoặc bấm **Submit** trên <http://workflows.localhost/workflow-templates/pipeline/weekly>.
 
+## 10. Hỏi model đang chạy
+
+Model server luôn chạy trong cluster. Nó là gì và vì sao cần: [model-server.md](model-server.md).
+
+```sh
+curl http://vn30-return-5d-prod.localhost/v1/models/vn30-return-5d      # đang chạy version nào?
+kubectl -n prod get pod                                                 # server có khỏe không?
+```
+
+| Bạn thấy | Nghĩa là gì |
+|---|---|
+| `"ready":true,"version":5` | Đang phục vụ version 5 |
+| `422` kèm `missing ...` hoặc `unknown ...` | Lượt gọi thiếu hoặc thừa feature. Lỗi ở người gọi, không phải ở model |
+| Có một pod `Init:Error` hoặc `Init:CrashLoopBackOff`, Argo CD báo `Degraded` | Version mới không lấy về được, bản cũ vẫn phục vụ. Xem lý do: `kubectl -n prod logs <pod> -c storage-initializer` |
+
+Đổi version: sửa số trong `apps/serving/model.yaml` của repo gitops rồi merge. Rollback là `git revert`.
+
 ## Tự thực hành
 
-Bắt đầu khi `git status` báo sạch. Đọc đề, tự gõ lệnh từ trí nhớ, bí mới mở đáp án. Bài 1 và 2 nên làm mỗi ngày có giao dịch; bài 3 đến 9 mỗi tuần một lần.
+Bắt đầu khi `git status` báo sạch. Đọc đề, tự gõ lệnh từ trí nhớ, bí mới mở đáp án. Bài 1 và 2 nên làm mỗi ngày có giao dịch; bài 3 đến 10 mỗi tuần một lần.
 
 **Bài 1. Một ngày bình thường.** Kiểm tra đầu ngày, lấy giá mới và lưu lại đầy đủ.
 Đạt khi: `git status` sạch và `dvc status -c` báo `in sync`.
@@ -373,6 +391,35 @@ Trước khi chạy, đoán xem lệnh sẽ bù những phiên nào, và bằng 
 Lệnh tìm ra đúng các phiên thiếu, bắt đầu từ 21/12, rồi dừng với `no version was the champion at 2026-12-21 19:00`. Thời điểm sớm nhất ghi trong `champion_since` là 26/12/2026, nên không biết tối 21/12 phải dùng version nào.
 
 `champion` hôm nay đã học giá của những ngày sau 21/12. Cho nó đoán phiên 21/12 là để nó thi một đề đã xem đáp án: điểm sẽ đẹp giả tạo.
+
+</details>
+
+**Bài 10. Hỏi model về BSR.** Lấy 18 feature mới nhất của BSR ra một file, rồi gửi cho model server:
+
+```sh
+uv run python -c "
+import json, pandas as pd
+f = pd.read_parquet('data/features/features.parquet')
+row = f[(f.symbol == 'BSR') & (f.date == f.date.max())].drop(columns=['symbol', 'date'])
+print(json.dumps({'instances': row.to_dict('records')}))" > /tmp/bsr.json
+
+curl -H 'Content-Type: application/json' -d @/tmp/bsr.json \
+  http://vn30-return-5d-prod.localhost/v1/models/vn30-return-5d:predict
+```
+
+So con số với dòng BSR của `uv run stock-prediction predict`. Sau đó mở `/tmp/bsr.json` và thử hai kiểu phá, đoán kết quả trước khi gửi:
+
+1. Đổi tên `ret_60` thành `return_60`.
+2. Trả lại tên cũ, rồi sửa giá trị của `rsi_14` thành `5000`. RSI thật chỉ từ 0 đến 100.
+
+Đạt khi: giải thích được vì sao server chặn một kiểu mà để lọt kiểu kia.
+
+<details><summary>Đáp án</summary>
+
+Con số trùng với `predict`, vì cùng model, cùng feature, cùng thư viện.
+
+1. Trả về `422` với `missing ret_60; unknown return_60`. Server biết model cần đúng những feature nào. Nếu không chặn, LightGBM coi `ret_60` là ô trống và vẫn đoán: ở phiên 25/12/2026 là +2,73% thay vì +4,71%.
+2. Vẫn trả về một dự đoán, gần như không khác số đúng. 5000 là một con số hợp lệ, và server không biết RSI chỉ từ 0 đến 100. Đây là lý do dữ liệu phải được kiểm tra ngay khi tạo ra, ở bước `validate` và `features`. Trông chờ model tự phát hiện thì quá muộn.
 
 </details>
 

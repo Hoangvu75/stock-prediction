@@ -1,6 +1,6 @@
 # Stock Prediction MLOps: kế hoạch
 
-Cập nhật: 2026-12-26. Trạng thái: **đang ở Phase 4, phần 1 trên 6**. Xem [bảng tiến độ](#đang-ở-đâu).
+Cập nhật: 2026-12-26. Trạng thái: **đang ở Phase 4, phần 2 trên 6**. Xem [bảng tiến độ](#đang-ở-đâu).
 
 ## 1. Mục tiêu
 
@@ -165,7 +165,7 @@ Mỗi phase chỉ xong khi đạt hết điều kiện ở mục "Xong khi".
 | 1. ML chạy ở local | Từ giá thô đến dự đoán, bằng lệnh gõ tay | ✅ 2026-12-24 |
 | 2. Platform bằng GitOps | Cluster có sẵn MLflow, Vault, backup, monitoring | ✅ 2026-12-25 |
 | 3. Pipeline trong cluster | Các lệnh của Phase 1 tự chạy theo lịch | ✅ 2026-12-26 |
-| **4. Serving** | **API trả dự đoán, đổi model bằng pull request** | **Đang làm, phần 1 trên 6** |
+| **4. Serving** | **API trả dự đoán, đổi model bằng pull request** | **Xong 1 trên 6 phần** |
 | 5. Giám sát và train lại | Biết khi nào model xuống phong độ | |
 | 6. Hardening | Image có chữ ký, quyền tối thiểu, load test | |
 | 7. Feast (mở rộng) | Feature store | |
@@ -285,7 +285,7 @@ Ghi chú: [chạy bù](notes/daily-pipeline.md#chạy-bù-backfill).
 
 | Phần | Làm gì | Trạng thái |
 |---|---|---|
-| 1. Model server | Model chạy thành một service: gửi 18 feature vào, nhận dự đoán. KServe quản lý | |
+| 1. Model server | Model chạy thành một service: gửi 18 feature vào, nhận dự đoán. KServe quản lý | ✅ |
 | 2. Kho feature online | Pipeline hằng ngày ghi thêm feature và dự đoán vào PostgreSQL, để tra một mã trong vài mili giây | |
 | 3. API | FastAPI: nhận mã cổ phiếu, lấy feature, gọi model server, ghi lại từng lần dự đoán | |
 | 4. Promote bằng Git | Hai môi trường `staging` và `prod`. Version đang chạy nằm trong Git, `champion` trên MLflow đi theo nó | |
@@ -298,8 +298,11 @@ Ghi chú: [chạy bù](notes/daily-pipeline.md#chạy-bù-backfill).
 - KServe lấy model từ registry của MLflow theo số version, ví dụ `mlflow://vn30-return-5d/5`. Version chưa qua gate thì bị từ chối.
 - Đầu vào thiếu, thừa hoặc sai kiểu thì báo lỗi, không dự đoán.
 
+Ghi chú: [notes/model-server.md](notes/model-server.md).
+
 **Lưu ý cho phần 5**, từ lần thử KServe 0.21.0 với Cilium (model giả, canary 10% nhận 21/300 request, promote không restart pod canary):
 
+- Predictor chính không đặt `name`. Nếu tên đổi theo version, KServe xóa pod cũ trước khi pod mới sẵn sàng: đổi version tốt thì gián đoạn 8 giây, chọn nhầm version hỏng thì sập hẳn.
 - Canary bắt buộc dùng `predictor.model`. Khai báo `containers` trực tiếp thì webhook từ chối.
 - Phần canary phải ghi rõ `model.name: kserve-container`.
 - KServe tự tạo HPA nên cần metrics-server.
@@ -400,3 +403,4 @@ Ghi chú: [chạy bù](notes/daily-pipeline.md#chạy-bù-backfill).
 - 2026-12-25: Phase 3, phần 4. Pipeline hằng ngày chạy trên cluster, cho ra đúng dự đoán của lệnh gõ tay, khớp cả 30 mã. Lần chạy đầu dừng ở bước cuối vì token R2 chỉ có quyền đọc; sửa quyền xong thì bước đó tự thử lại và thành công. Hai lỗi chỉ lộ ra khi chạy thử: Argo CD báo `Synced` nhưng không nhận ra thay đổi trong workflow khi dùng `ServerSideApply`, và Argo Workflows phải hỏi registry nếu manifest không ghi rõ `command`. Tối hôm đó giá SAB trong quá khứ bị tính lại, đúng lý do phải tải lại toàn bộ lịch sử mỗi ngày.
 - 2026-12-26: Phase 3, phần 5. Pipeline hằng tuần chạy trên cluster, cho ra version 5 và đạt gate. Dựng lại model chỉ từ tag dữ liệu thì được file giống hệt từng byte. `rank_ic` là 0,0398 thay vì 0,0417 dù không đổi công thức: SAB chia cổ tức nên lịch sử giá bị nhân lại, và chỉ phần làm tròn cũng đủ làm cây quyết định khác đi. Thử 120 lần chia cổ tức ngẫu nhiên, điểm lệch khoảng 0,0017 mỗi lần, nên giữ mức cho phép 0,005 của gate.
 - 2026-12-26: Phase 3, phần 6, và hết Phase 3. Pipeline hằng ngày tự bù các phiên bị thiếu. Ban đầu định chạy lại pipeline cho từng ngày; bỏ cách đó vì giá và feature của mọi ngày đã có trong lần tải mới nhất, chỉ dự đoán là theo từng phiên. Thử trên cluster riêng: thiếu bốn phiên, có đổi `champion` ở giữa, dự đoán bù giống hệt dự đoán tính từ dữ liệu bị cắt tại từng phiên.
+- 2026-12-26: Phase 4, phần 1. Version 5 chạy thành service bằng KServe, mỗi lượt gọi khoảng 6 ms, dự đoán trùng tuyệt đối với `predict`. Đổi version trong lúc gọi liên tục: 243/243 lượt thành công. Chọn nhầm version không qua gate: bản cũ vẫn trả lời 221/221 lượt. Cách đặt tên predictor theo version như dự định ban đầu lại làm sập service, chỉ lộ ra khi thử. Cursor viết phần lớn code, Claude review và thử.
