@@ -247,6 +247,36 @@ def test_a_bad_model_answer_is_not_logged(
     assert logged(db) == []
 
 
+@pytest.mark.parametrize(
+    ("codes", "status", "calls"),
+    [([503, 200], 200, 2), ([503, 503, 200], 503, 2), ([500, 200], 503, 1)],
+)
+def test_only_an_unreachable_pod_is_asked_again_and_only_once(
+    db: psycopg.Connection[tuple[object, ...]],
+    pool: ConnectionPool,
+    tmp_path: Path,
+    codes: list[int],
+    status: int,
+    calls: int,
+) -> None:
+    store(db, tmp_path, "2026-12-25", ["BSR"])
+    seen: list[bytes] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append(request.content)
+        code = codes[len(seen) - 1]
+        return httpx.Response(code, json={"predictions": [0.01], "model_version": 5})
+
+    model = httpx.Client(transport=httpx.MockTransport(handle), base_url="http://model")
+    with client_for(pool, model) as client:
+        response = client.get("/predictions/BSR")
+
+    assert response.status_code == status
+    assert len(seen) == calls
+    assert len(set(seen)) == 1
+    assert len(logged(db)) == (1 if status == 200 else 0)
+
+
 def test_a_failed_insert_still_answers_and_logs_the_row(
     db: psycopg.Connection[tuple[object, ...]],
     pool: ConnectionPool,

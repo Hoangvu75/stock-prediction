@@ -14,7 +14,10 @@ from tests.conftest import DAYS, Rewrite, pass_gate, register_lightgbm, served
 OTHER = 5
 
 
-def answering(versions: Iterator[int | Exception]) -> tuple[httpx.Client, list[httpx.Request]]:
+Answer = int | tuple[int, str | None] | Exception
+
+
+def answering(versions: Iterator[Answer]) -> tuple[httpx.Client, list[httpx.Request]]:
     seen: list[httpx.Request] = []
 
     def handle(request: httpx.Request) -> httpx.Response:
@@ -22,9 +25,12 @@ def answering(versions: Iterator[int | Exception]) -> tuple[httpx.Client, list[h
         item = next(versions)
         if isinstance(item, Exception):
             raise httpx.ConnectError("down", request=request) from item
-        return httpx.Response(
-            200, json={"name": registry.MODEL_NAME, "ready": True, "version": item}
-        )
+        body: dict[str, object] = {"name": registry.MODEL_NAME, "ready": True}
+        if isinstance(item, tuple):
+            body["version"], body["commit"] = item
+        else:
+            body["version"] = item
+        return httpx.Response(200, json=body)
 
     return httpx.Client(transport=httpx.MockTransport(handle), base_url="http://model"), seen
 
@@ -166,3 +172,43 @@ def test_wait_respects_the_time_limit(clock: list[float]) -> None:
         rollout.wait_until_served(model, 7, timeout=2.5, pause=1)
 
     assert 2.5 <= clock[0] <= 3.5
+
+
+OLD = "1234567890abcdef"
+NEW = "abcdef0123456789"
+
+
+def test_wait_needs_five_answers_of_the_new_commit(clock: list[float]) -> None:
+    answers = iter([(7, OLD)] * 4 + [(7, NEW)] * 5)
+    model, seen = answering(answers)
+
+    rollout.wait_until_served(model, 7, timeout=30, commit=NEW)
+
+    assert len(seen) == 9
+    assert clock[0] == 8
+
+
+def test_wait_gives_up_when_the_old_commit_stays(clock: list[float]) -> None:
+    model, seen = answering(iter([(7, OLD)] * 20))
+
+    with pytest.raises(rollout.NotServedError) as error:
+        rollout.wait_until_served(model, 7, timeout=3, commit=NEW)
+
+    message = (
+        "version 7 of commit abcdef0 is not served after 3 s, "
+        "last seen: version 7 of commit 1234567"
+    )
+    assert message in str(error.value)
+    assert clock[0] >= 3
+    assert len(seen) >= 2
+
+
+def test_wait_gives_up_when_the_server_gives_no_commit(clock: list[float]) -> None:
+    model, _ = answering(iter([7] * 20))
+
+    with pytest.raises(rollout.NotServedError) as error:
+        rollout.wait_until_served(model, 7, timeout=3, commit=NEW)
+
+    message = "version 7 of commit abcdef0 is not served after 3 s, last seen: version 7"
+    assert str(error.value) == message
+    assert clock[0] >= 3

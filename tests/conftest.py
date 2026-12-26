@@ -36,6 +36,8 @@ def no_mlflow_server(monkeypatch: pytest.MonkeyPatch) -> None:
     """Without this, tests write their runs and models to the server that the shell points to."""
     monkeypatch.delenv("MLFLOW_TRACKING_URI", raising=False)
     monkeypatch.delenv("MLFLOW_REGISTRY_URI", raising=False)
+    # Without this, a shell inside the image would make check-staging demand that image's tag
+    monkeypatch.delenv("STOCK_PREDICTION_COMMIT", raising=False)
 
 
 @pytest.fixture

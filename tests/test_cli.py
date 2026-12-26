@@ -6,6 +6,7 @@ from datetime import date, datetime, tzinfo
 from pathlib import Path
 
 import httpx
+import mlflow
 import numpy as np
 import pandas as pd
 import pytest
@@ -724,6 +725,51 @@ def test_smoke_test_writes_the_staging_verdict(
     assert fault != "timeout" or clock[0] >= 2
 
 
+def test_smoke_test_refuses_another_commit(
+    ready: tuple[int, str, TestClient],
+    verdicts: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    clock: list[float],
+) -> None:
+    version, source, model = ready
+    commit = "abcdef0123456789"
+    monkeypatch.setenv("STOCK_PREDICTION_COMMIT", commit)
+
+    def other(_request: httpx.Request, response: httpx.Response) -> httpx.Response:
+        if response.request.method != "GET":
+            return response
+        body = response.json()
+        body["commit"] = "1234567890abcdef"
+        return httpx.Response(200, json=body)
+
+    wrapped = httpx.Client(
+        transport=Rewrite(model._transport, change=other), base_url=str(model.base_url)
+    )
+    monkeypatch.setattr(cli, "_model_client", lambda url, host: wrapped)
+    argv = [
+        "smoke-test",
+        "--version",
+        str(version),
+        "--source",
+        source,
+        "--model-url",
+        "http://m",
+        "--timeout",
+        "2",
+    ]
+
+    with pytest.raises(SystemExit) as exit_info:
+        run(monkeypatch, *argv)
+
+    assert exit_info.value.code == 1
+    assert verdicts == ["checking", "failed"]
+    assert clock[0] >= 2
+    tags = mlflow.MlflowClient().get_model_version(registry.MODEL_NAME, str(version)).tags
+    assert tags.get(registry.STAGING_TAG) != "passed"
+    image = mlflow.MlflowClient().get_registered_model(registry.MODEL_NAME).tags
+    assert f"staging_{commit[:12]}" not in image
+
+
 def test_promote_flags(
     ready: tuple[int, str, TestClient],
     monkeypatch: pytest.MonkeyPatch,
@@ -767,3 +813,58 @@ def test_promote_with_model_url_moves_the_alias_only_when_served(
     )
     run(monkeypatch, "promote", "--version", str(second), "--model-url", "http://m")
     assert registry.champion() == second
+
+
+@pytest.mark.usefixtures("code_state")
+def test_check_staging_checks_every_version_and_names_the_one_that_failed(
+    data: pd.DataFrame, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO)
+    first = register_lightgbm(data)
+    second = register_lightgbm(data)
+    pass_gate(first)
+    pass_gate(second)
+    registry.set_staging(first, "passed")
+
+    with pytest.raises(SystemExit) as exit_info:
+        run(monkeypatch, "check-staging", "--version", str(first), str(second))
+
+    assert exit_info.value.code == 1
+    assert f"version {first} passed in staging" in caplog.text
+    assert f"version {second} has not passed in staging" in caplog.text
+
+
+def test_promote_of_the_champion_asks_the_server_nothing(
+    ready: tuple[int, str, TestClient],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO)
+    version, _, _ = ready
+    run(monkeypatch, "promote", "--version", str(version), "--unserved")
+    since = (
+        mlflow.MlflowClient()
+        .get_model_version(registry.MODEL_NAME, str(version))
+        .tags[registry.SINCE_TAG]
+    )
+    seen: list[httpx.Request] = []
+
+    def refuse(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(500)
+
+    monkeypatch.setattr(
+        cli,
+        "_model_client",
+        lambda url, host: httpx.Client(transport=httpx.MockTransport(refuse), base_url="http://m"),
+    )
+    run(monkeypatch, "promote", "--version", str(version), "--model-url", "http://m")
+
+    assert seen == []
+    assert f"version {version} is the champion already" in caplog.text
+    assert (
+        mlflow.MlflowClient()
+        .get_model_version(registry.MODEL_NAME, str(version))
+        .tags[registry.SINCE_TAG]
+        == since
+    )

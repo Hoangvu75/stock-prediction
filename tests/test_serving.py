@@ -1,6 +1,7 @@
 import json
 from functools import partial
 from pathlib import Path
+from typing import Any
 
 import mlflow
 import numpy as np
@@ -55,7 +56,7 @@ def test_predictions_match_predict_with_even_when_keys_are_shuffled(
 
     ready = client.get(f"/v1/models/{SERVICE}")
     assert ready.status_code == 200
-    assert ready.json() == {"name": SERVICE, "ready": True, "version": version}
+    assert ready.json() == {"name": SERVICE, "ready": True, "version": version, "commit": None}
 
     instances = _instances(latest)
     response = client.post(f"/v1/models/{SERVICE}:predict", json={"instances": instances})
@@ -71,6 +72,21 @@ def test_predictions_match_predict_with_even_when_keys_are_shuffled(
     whole = [dict(instance, day_of_week=float(instance["day_of_week"])) for instance in instances]
     as_float = client.post(f"/v1/models/{SERVICE}:predict", json={"instances": whole})
     assert as_float.json()["predictions"] == body["predictions"]
+
+
+@pytest.mark.usefixtures("code_state")
+def test_ready_answers_with_the_commit_of_the_environment(
+    data: pd.DataFrame, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    version = _register(data)
+    _pass(version)
+    directory = tmp_path / "model"
+    serving.fetch_model(f"mlflow://{registry.MODEL_NAME}/{version}", directory)
+    client = TestClient(serving.create_app(SERVICE, directory))
+
+    assert client.get(f"/v1/models/{SERVICE}").json()["commit"] is None
+    monkeypatch.setenv("STOCK_PREDICTION_COMMIT", "abcdef0123456789")
+    assert client.get(f"/v1/models/{SERVICE}").json()["commit"] == "abcdef0123456789"
 
 
 @pytest.mark.usefixtures("code_state")
@@ -191,6 +207,117 @@ def test_fetch_model_refuses_a_bad_uri(tmp_path: Path, uri: str) -> None:
     with pytest.raises(serving.InvalidUriError, match="mlflow://name/version"):
         serving.fetch_model(uri, tmp_path / "model")
     assert not (tmp_path / "model" / "registry.json").exists()
+
+
+def _count(metrics: Any, version: int, status: str) -> float | None:
+    value = metrics.get_sample_value(
+        "model_requests_total", {"version": str(version), "status": status}
+    )
+    return None if value is None else float(value)
+
+
+@pytest.mark.usefixtures("code_state")
+def test_predict_calls_are_counted_by_status_and_prediction(
+    data: pd.DataFrame, tmp_path: Path
+) -> None:
+    version = _register(data)
+    _pass(version)
+    directory = tmp_path / "model"
+    serving.fetch_model(f"mlflow://{registry.MODEL_NAME}/{version}", directory)
+    app = serving.create_app(SERVICE, directory)
+    client = TestClient(app)
+    latest = data[data["date"] == DAYS[-1]]
+    instances = _instances(latest)
+    missing = dict(instances[0])
+    del missing["rsi_14"]
+
+    first = client.post(f"/v1/models/{SERVICE}:predict", json={"instances": instances})
+    second = client.post(f"/v1/models/{SERVICE}:predict", json={"instances": instances})
+    refused = client.post(f"/v1/models/{SERVICE}:predict", json={"instances": [missing]})
+    raw = client.post(
+        f"/v1/models/{SERVICE}:predict",
+        content=b"not json",
+        headers={"content-type": "application/json"},
+    )
+    ready = client.get(f"/v1/models/{SERVICE}")
+    other = client.post("/v1/models/other:predict", json={"instances": instances})
+
+    assert first.status_code == second.status_code == 200
+    assert refused.status_code == raw.status_code == 422
+    assert ready.status_code == 200
+    assert other.status_code == 404
+    metrics = app.state.metrics
+    assert _count(metrics, version, "200") == 2
+    assert _count(metrics, version, "422") == 2
+    assert _count(metrics, version, "404") == 1
+    assert _count(metrics, version, "500") == 0
+    answers = first.json()["predictions"] + second.json()["predictions"]
+    labels = {"version": str(version)}
+    assert metrics.get_sample_value("model_predicted_return_count", labels) == len(answers)
+    assert metrics.get_sample_value("model_predicted_return_sum", labels) == pytest.approx(
+        sum(answers)
+    )
+    assert metrics.get_sample_value("model_request_seconds_count", labels) == 5
+
+
+@pytest.mark.usefixtures("code_state")
+def test_zero_status_series_exist_before_the_first_call(data: pd.DataFrame, tmp_path: Path) -> None:
+    version = _register(data)
+    _pass(version)
+    directory = tmp_path / "model"
+    serving.fetch_model(f"mlflow://{registry.MODEL_NAME}/{version}", directory)
+    metrics = serving.create_app(SERVICE, directory).state.metrics
+
+    for status in ("200", "422", "500"):
+        assert _count(metrics, version, status) == 0
+
+
+@pytest.mark.usefixtures("code_state")
+def test_an_exception_in_the_model_counts_as_500(
+    data: pd.DataFrame, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    version = _register(data)
+    _pass(version)
+    directory = tmp_path / "model"
+    serving.fetch_model(f"mlflow://{registry.MODEL_NAME}/{version}", directory)
+    load = mlflow.pyfunc.load_model
+
+    def broken(path: str) -> Any:
+        model = load(path)
+
+        def boom(*_args: object, **_kwargs: object) -> object:
+            raise RuntimeError("broken")
+
+        model.predict = boom
+        return model
+
+    monkeypatch.setattr(mlflow.pyfunc, "load_model", broken)
+    app = serving.create_app(SERVICE, directory)
+    client = TestClient(app, raise_server_exceptions=False)
+    instance = _instances(data[data["date"] == DAYS[-1]].head(1))
+
+    response = client.post(f"/v1/models/{SERVICE}:predict", json={"instances": instance})
+
+    assert response.status_code == 500
+    assert _count(app.state.metrics, version, "500") == 1
+    assert _count(app.state.metrics, version, "200") == 0
+
+
+@pytest.mark.usefixtures("code_state")
+def test_two_apps_in_one_process_do_not_share_metrics(data: pd.DataFrame, tmp_path: Path) -> None:
+    version = _register(data)
+    _pass(version)
+    first_dir, second_dir = tmp_path / "one", tmp_path / "two"
+    serving.fetch_model(f"mlflow://{registry.MODEL_NAME}/{version}", first_dir)
+    serving.fetch_model(f"mlflow://{registry.MODEL_NAME}/{version}", second_dir)
+    first = serving.create_app(SERVICE, first_dir)
+    second = serving.create_app(SERVICE, second_dir)
+    instance = _instances(data[data["date"] == DAYS[-1]].head(1))
+
+    TestClient(first).post(f"/v1/models/{SERVICE}:predict", json={"instances": instance})
+
+    assert _count(first.state.metrics, version, "200") == 1
+    assert _count(second.state.metrics, version, "200") == 0
 
 
 def test_a_model_without_a_signature_is_refused_at_start(
