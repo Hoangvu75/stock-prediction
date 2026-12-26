@@ -10,14 +10,16 @@ import numpy as np
 import pandas as pd
 import pytest
 import yaml
+from fastapi.testclient import TestClient
 
-from stock_prediction import cli
+from stock_prediction import cli, registry
 from stock_prediction.backtest import backtest
 from stock_prediction.data import dnse_auth
 from stock_prediction.data.dnse_auth import MissingCredentialsError
 from stock_prediction.data.sources import PriceSource
 from stock_prediction.evaluation import HOLDOUT_START
 from stock_prediction.features import FEATURES
+from tests.conftest import Rewrite, pass_gate, register_lightgbm, served
 
 UNIVERSE = """\
 index: TEST
@@ -457,10 +459,10 @@ def test_train_gate_promote_and_predict(
     run("train", "--features-dir", ".", "--model", model, "--version-file", "version")
     assert Path("version").read_text(encoding="utf-8") == "1"
     with pytest.raises(SystemExit, match="1"):
-        run("promote", "--version", "1")
+        run("promote", "--version", "1", "--unserved")
     assert "stock-prediction gate --version 1" in caplog.text
     run("gate", "--version", "1", "--features-dir", ".")
-    run("promote", "--version", "1")
+    run("promote", "--version", "1", "--unserved")
     run("predict", "--features-dir", ".", "--universe", "universe.yaml", "--output-dir", "out")
 
     assert "registered vn30-return-5d version 1" in caplog.text
@@ -494,11 +496,11 @@ def test_a_version_that_fails_the_gate_is_promoted_only_when_skipping_it(
         cli.main()
 
     run("train", "--features-dir", ".", "--model", "ridge")
-    for argv in (("gate", "--features-dir", "."), ("promote",)):
+    for argv in (("gate", "--features-dir", "."), ("promote", "--unserved")):
         with pytest.raises(SystemExit) as exit_info:
             run(*argv, "--version", "1")
         assert exit_info.value.code == 1
-    run("promote", "--version", "1", "--skip-gate")
+    run("promote", "--version", "1", "--skip-gate", "--unserved")
 
     assert "FAIL  possible predictions" in caplog.text
     errors = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
@@ -551,7 +553,7 @@ def test_backfill_predicts_as_the_daily_pipeline_would_have(
     ):
         now = moment
         run("train", "--features-dir", ".", "--model", model)
-        run("promote", "--version", version, "--skip-gate")
+        run("promote", "--version", version, "--skip-gate", "--unserved")
         expected |= {day: predict(day) for day in days}
 
     now = "2026-03-31T21:00:00+07:00"
@@ -639,3 +641,129 @@ def test_materialize_missing_session_exits(
 
     assert exit_info.value.code == 1
     assert "source has no session 2026-12-25" in caplog.text
+
+
+def run(monkeypatch: pytest.MonkeyPatch, *argv: str) -> None:
+    monkeypatch.setattr("sys.argv", ["prog", *argv])
+    cli.main()
+
+
+@pytest.fixture
+def ready(
+    tmp_path: Path, data: pd.DataFrame, code_state: None, monkeypatch: pytest.MonkeyPatch
+) -> tuple[int, str, TestClient]:
+    version = register_lightgbm(data)
+    pass_gate(version)
+    latest = data[data["date"] == data["date"].max()]
+    folder = tmp_path / "store" / str(latest["date"].iloc[0].date())
+    folder.mkdir(parents=True)
+    latest[["symbol", "date", *FEATURES]].to_parquet(folder / "features.parquet")
+    latest[["symbol", "date"]].assign(prediction=0.0, model_version=version).to_parquet(
+        folder / "predictions.parquet"
+    )
+    model = served(version, tmp_path / "model", registry.MODEL_NAME)
+    monkeypatch.setattr(cli, "_model_client", lambda url, host: model)
+    return version, str(tmp_path / "store"), model
+
+
+@pytest.fixture
+def verdicts(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    seen: list[str] = []
+    written = registry.set_staging
+
+    def spy(version: int, verdict: str) -> None:
+        seen.append(verdict)
+        written(version, verdict)
+
+    monkeypatch.setattr(registry, "set_staging", spy)
+    return seen
+
+
+@pytest.mark.parametrize("fault", ["passed", "differ", "timeout", "empty"])
+def test_smoke_test_writes_the_staging_verdict(
+    fault: str,
+    ready: tuple[int, str, TestClient],
+    verdicts: list[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    clock: list[float],
+) -> None:
+    caplog.set_level(logging.INFO)
+    version, source, model = ready
+    argv = ["smoke-test", "--version", str(version), "--source", source, "--model-url", "http://m"]
+    if fault == "differ":
+
+        def alter(row: dict[str, object]) -> dict[str, object]:
+            return dict(row, ret_5=float(row["ret_5"]) + 1.0)  # type: ignore[arg-type]
+
+        wrapped = httpx.Client(
+            transport=Rewrite(model._transport, rewrite=alter), base_url=str(model.base_url)
+        )
+        monkeypatch.setattr(cli, "_model_client", lambda url, host: wrapped)
+    elif fault == "timeout":
+        body = {"name": registry.MODEL_NAME, "ready": True, "version": 0}
+        stale = httpx.Client(
+            transport=httpx.MockTransport(lambda request: httpx.Response(200, json=body)),
+            base_url="http://model",
+        )
+        monkeypatch.setattr(cli, "_model_client", lambda url, host: stale)
+        argv += ["--timeout", "2"]
+    elif fault == "empty":
+        folder = next((tmp_path / "store").iterdir())
+        frame = pd.read_parquet(folder / "predictions.parquet")
+        frame.iloc[0:0].to_parquet(folder / "predictions.parquet")
+    if fault == "passed":
+        run(monkeypatch, *argv)
+        assert verdicts == ["checking", "passed"]
+        assert f"version {version} passed in staging" in caplog.text
+        return
+    with pytest.raises(SystemExit) as exit_info:
+        run(monkeypatch, *argv)
+    assert exit_info.value.code == 1 and verdicts == ["checking", "failed"]
+    assert fault != "timeout" or clock[0] >= 2
+
+
+def test_promote_flags(
+    ready: tuple[int, str, TestClient],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO)
+    version, _, _ = ready
+    run(monkeypatch, "promote", "--version", str(version), "--unserved")
+    assert registry.champion() == version
+    assert f"champion: version none -> {version}" in caplog.text
+    with pytest.raises(SystemExit) as missing:
+        run(monkeypatch, "promote", "--version", str(version))
+    assert missing.value.code == 1 and "production follows Git" in caplog.text
+    with pytest.raises(SystemExit) as both:
+        run(monkeypatch, "promote", "--version", "1", "--model-url", "http://m", "--unserved")
+    assert both.value.code == 2
+    assert registry.champion() == version
+
+
+@pytest.mark.usefixtures("clock")
+def test_promote_with_model_url_moves_the_alias_only_when_served(
+    ready: tuple[int, str, TestClient],
+    data: pd.DataFrame,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    first, _, _ = ready
+    run(monkeypatch, "promote", "--version", str(first), "--unserved")
+    second = register_lightgbm(data)
+    pass_gate(second)
+    argv = ["promote", "--version", str(second), "--model-url", "http://m", "--timeout", "2"]
+    with pytest.raises(SystemExit) as exit_info:
+        run(monkeypatch, *argv)
+    assert exit_info.value.code == 1 and "is not served" in caplog.text
+    assert registry.champion() == first
+    monkeypatch.setattr(
+        cli,
+        "_model_client",
+        lambda url, host: served(second, tmp_path / "next", registry.MODEL_NAME),
+    )
+    run(monkeypatch, "promote", "--version", str(second), "--model-url", "http://m")
+    assert registry.champion() == second

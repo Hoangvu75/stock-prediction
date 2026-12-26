@@ -144,14 +144,14 @@ def _ask(model: httpx.Client, model_name: str, features: dict[str, Any]) -> tupl
         body: object = response.json()
     except ValueError:
         body = None
-    parsed = _usable(body)
+    parsed = usable(body)
     if parsed is None:
         logger.error("the model server gave an unusable answer: %s", response.text[:500])
         raise HTTPException(status_code=502, detail="the model server gave an unusable answer")
     return parsed
 
 
-def _usable(body: object) -> tuple[float, int] | None:
+def usable(body: object) -> tuple[float, int] | None:
     if not isinstance(body, dict):
         return None
     predictions = body.get("predictions")

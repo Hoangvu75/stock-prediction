@@ -46,7 +46,8 @@ COPY config ./config
 COPY params.yaml ./
 RUN install --directory --owner=app --group=app data
 # HOME: the only place that stays writable when the root file system is read-only
-ENV PATH=/opt/venv/bin:$PATH HOME=/tmp PYTHONUNBUFFERED=1 GIT_PYTHON_REFRESH=quiet
+ENV PATH=/opt/venv/bin:$PATH HOME=/tmp PYTHONUNBUFFERED=1 GIT_PYTHON_REFRESH=quiet \
+    MLFLOW_ENABLE_ARTIFACTS_PROGRESS_BAR=false
 # The image has no Git repository, and a model must be traceable to its code
 ARG GIT_COMMIT
 RUN test -n "$GIT_COMMIT"

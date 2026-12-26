@@ -15,7 +15,7 @@ stock-prediction validate
 stock-prediction features
 stock-prediction train
 stock-prediction gate --version 1 || true # nothing can be learned from random prices
-stock-prediction promote --version 1 --skip-gate
+stock-prediction promote --version 1 --skip-gate --unserved
 stock-prediction predict
 python - <<'PYTHON'
 import os

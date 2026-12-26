@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 
 # Held until commit, so two runs cannot delete and insert the same session at once
 _LOCK = 0x53504D54
+_INDEX = {"symbol", "date"}
 
 _TABLES = """
 CREATE TABLE IF NOT EXISTS features (
@@ -47,6 +48,26 @@ CREATE TABLE IF NOT EXISTS predictions (
 
 class MaterializeError(Exception):
     """A session cannot be copied into the online store."""
+
+
+def latest_features(source: str) -> tuple[date, pd.DataFrame]:
+    """Features of the latest session, only for the symbols that session predicted."""
+    filesystem, root = _filesystem(source)
+    available = _sessions(filesystem, root)
+    if not available:
+        raise MaterializeError(f"source {root} has no session")
+    day = available[-1]
+    folder = f"{root}/{day.isoformat()}"
+    predictions = _table(filesystem, f"{folder}/predictions.parquet", day)
+    # The file holds every earlier session; only this date is needed
+    features = _table(filesystem, f"{folder}/features.parquet", day, filters=[("date", "==", day)])
+    predicted = [str(symbol) for symbol in predictions["symbol"]]
+    if not predicted:
+        raise MaterializeError(f"{day}: no symbols")
+    _require_features(day, predicted, [str(symbol) for symbol in features["symbol"]])
+    names = ["symbol", "date", *[name for name in features.columns if name not in _INDEX]]
+    kept = features.loc[features["symbol"].astype(str).isin(predicted), names]
+    return day, kept.reset_index(drop=True)
 
 
 def materialize(source: str, connection: Connection[Any], session: date | None) -> list[date]:
@@ -188,9 +209,8 @@ def _checked(
     if duplicates := _duplicates(featured):
         raise MaterializeError(f"{day}: duplicate symbols {', '.join(duplicates)}")
     by_symbol = {str(row["symbol"]): row for row in features}
-    if missing := sorted(set(predicted) - by_symbol.keys()):
-        raise MaterializeError(f"{day}: no features for {', '.join(missing)}")
-    names = [name for name in columns if name not in {"symbol", "date"}]
+    _require_features(day, predicted, list(by_symbol))
+    names = [name for name in columns if name not in _INDEX]
     bad: list[str] = []
     feature_rows: list[tuple[str, dict[str, float]]] = []
     prediction_rows: list[tuple[str, float, int]] = []
@@ -208,6 +228,13 @@ def _checked(
     if bad:
         raise MaterializeError(f"{day}: non-finite values for {', '.join(sorted(bad))}")
     return feature_rows, prediction_rows
+
+
+def _require_features(day: date, predicted: list[str], featured: list[str]) -> None:
+    if missing := sorted(set(predicted) - set(featured)):
+        shown = ", ".join(missing[:5])
+        more = f", and {len(missing) - 5} more" if len(missing) > 5 else ""
+        raise MaterializeError(f"{day}: no features for {shown}{more}")
 
 
 def _duplicates(symbols: list[str]) -> list[str]:

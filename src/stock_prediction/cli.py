@@ -252,13 +252,77 @@ def gate(args: argparse.Namespace) -> None:
     logger.info("version %d passed the gate", args.version)
 
 
-def promote(args: argparse.Namespace) -> None:
-    from stock_prediction.registry import GateNotPassedError
-    from stock_prediction.registry import promote as set_champion
+def _model_client(url: str, host: str | None) -> httpx.Client:
+    headers = {"Host": host} if host else None
+    return httpx.Client(
+        base_url=url,
+        timeout=2,
+        transport=httpx.HTTPTransport(retries=1),
+        headers=headers,
+    )
+
+
+def smoke_test(args: argparse.Namespace) -> None:
+    from stock_prediction.online import MaterializeError, latest_features
+    from stock_prediction.registry import set_staging
+    from stock_prediction.rollout import (
+        NotServedError,
+        SmokeTestError,
+        compare,
+        wait_until_served,
+    )
+
+    # If this process dies, the version must not count as passed
+    set_staging(args.version, "checking")
+    try:
+        with _model_client(args.model_url, args.model_host) as model:
+            wait_until_served(model, args.version, args.timeout)
+            session, features = latest_features(args.source)
+            compare(model, args.version, features)
+    except (NotServedError, SmokeTestError, MaterializeError) as error:
+        set_staging(args.version, "failed")
+        logger.error("%s", error)
+        raise SystemExit(1) from None
+    else:
+        set_staging(args.version, "passed")
+        logger.info("version %d passed in staging on %s", args.version, session)
+
+
+def check_staging(args: argparse.Namespace) -> None:
+    from stock_prediction.registry import GateNotPassedError, StagingNotPassedError
+    from stock_prediction.registry import check_staging as ready
 
     try:
+        ready(args.version)
+    except (GateNotPassedError, StagingNotPassedError) as error:
+        logger.error("%s", error)
+        raise SystemExit(1) from None
+    logger.info("version %d passed in staging", args.version)
+
+
+def promote(args: argparse.Namespace) -> None:
+    from stock_prediction.registry import GateNotPassedError, check_gate
+    from stock_prediction.registry import promote as set_champion
+    from stock_prediction.rollout import NotServedError, wait_until_served
+
+    if not args.model_url and not args.unserved:
+        logger.error(
+            "production follows Git: change the version in "
+            "apps/model/environments/prod.yaml of stock-prediction-gitops, "
+            "or add --unserved if no server runs the model"
+        )
+        raise SystemExit(1)
+    try:
+        if not args.skip_gate:
+            check_gate(args.version)
+        if args.model_url:
+            with _model_client(args.model_url, args.model_host) as model:
+                wait_until_served(model, args.version, args.timeout)
         previous = set_champion(args.version, skip_gate=args.skip_gate)
     except GateNotPassedError as error:
+        logger.error("%s. Use --skip-gate only for a rollback", error)
+        raise SystemExit(1) from None
+    except NotServedError as error:
         logger.error("%s", error)
         raise SystemExit(1) from None
     if args.skip_gate:
@@ -312,14 +376,8 @@ def api(args: argparse.Namespace) -> None:
 
     from stock_prediction.api import connection_pool, create_app
 
-    headers = {"Host": args.model_host} if args.model_host else None
     pool = connection_pool()
-    with httpx.Client(
-        base_url=args.model_url,
-        timeout=2,
-        transport=httpx.HTTPTransport(retries=1),
-        headers=headers,
-    ) as model:
+    with _model_client(args.model_url, args.model_host) as model:
         app = create_app(pool, model, args.model_name)
         # The probe and the gateway reach the pod, not only localhost
         uvicorn.run(app, host="0.0.0.0", port=args.port, access_log=False)  # noqa: S104
@@ -466,6 +524,20 @@ def build_parser() -> argparse.ArgumentParser:
     command.add_argument("--features-dir", type=Path, default=Path("data/features"))
     command.set_defaults(run=gate)
 
+    command = commands.add_parser("smoke-test", help="check a version that staging just deployed")
+    command.add_argument("--version", type=int, required=True)
+    command.add_argument("--source", required=True, help="s3:// or a folder of sessions")
+    command.add_argument("--model-url", required=True, help="base URL of the model server")
+    command.add_argument("--model-host", help="Host header, so that the gateway can pick the route")
+    command.add_argument("--timeout", type=float, default=300)
+    command.set_defaults(run=smoke_test)
+
+    command = commands.add_parser(
+        "check-staging", help="refuse a version that staging has not passed"
+    )
+    command.add_argument("--version", type=int, required=True)
+    command.set_defaults(run=check_staging)
+
     command = commands.add_parser("promote", help="choose the model version that predicts")
     command.add_argument("--version", type=int, required=True)
     command.add_argument(
@@ -473,6 +545,15 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="only for a rollback to a version without a passed gate",
     )
+    served = command.add_mutually_exclusive_group()
+    served.add_argument("--model-url", help="base URL of the model server")
+    served.add_argument(
+        "--unserved",
+        action="store_true",
+        help="move the alias even if no server runs the model",
+    )
+    command.add_argument("--model-host", help="Host header, so that the gateway can pick the route")
+    command.add_argument("--timeout", type=float, default=300)
     command.set_defaults(run=promote)
 
     command = commands.add_parser("predict", help="predict the next 5 sessions with the champion")
