@@ -11,30 +11,9 @@ from fastapi.testclient import TestClient
 from stock_prediction import registry, serving
 from stock_prediction.features import FEATURES
 from stock_prediction.models import LightGbmModel
+from tests.conftest import DAYS
 
-DAYS = pd.bdate_range("2025-01-01", "2026-01-30")
 SERVICE = "returns"
-
-
-@pytest.fixture
-def data() -> pd.DataFrame:
-    rng = np.random.default_rng(0)
-    index = pd.MultiIndex.from_product([["AAA", "BBB", "CCC"], DAYS], names=["symbol", "date"])
-    values = rng.normal(0, 1, (len(index), len(FEATURES)))
-    frame = pd.DataFrame(values, index=index, columns=list(FEATURES)).reset_index()
-    # Integers, so the signature asks for them and 4.5 can be refused
-    frame["day_of_week"] = frame["date"].dt.day_of_week
-    frame["month"] = frame["date"].dt.month
-    frame["target"] = 0.01 * frame["ret_5"] + rng.normal(0, 0.03, len(frame))
-    return frame
-
-
-@pytest.fixture
-def code_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(
-        registry, "version_tags", lambda files: {"git_dirty": "false", "features_md5": "abc"}
-    )
 
 
 def _register(data: pd.DataFrame) -> int:

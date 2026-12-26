@@ -33,6 +33,8 @@ CREATE TABLE IF NOT EXISTS features (
     features jsonb NOT NULL,
     PRIMARY KEY (symbol, session)
 );
+-- The API asks for the latest session on every request; the primary key starts with the symbol
+CREATE INDEX IF NOT EXISTS features_session ON features (session);
 CREATE TABLE IF NOT EXISTS predictions (
     symbol text,
     session date,

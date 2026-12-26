@@ -307,6 +307,24 @@ def serve(args: argparse.Namespace) -> None:
     uvicorn.run(app, host="0.0.0.0", port=args.port)  # noqa: S104
 
 
+def api(args: argparse.Namespace) -> None:
+    import uvicorn
+
+    from stock_prediction.api import connection_pool, create_app
+
+    headers = {"Host": args.model_host} if args.model_host else None
+    pool = connection_pool()
+    with httpx.Client(
+        base_url=args.model_url,
+        timeout=2,
+        transport=httpx.HTTPTransport(retries=1),
+        headers=headers,
+    ) as model:
+        app = create_app(pool, model, args.model_name)
+        # The probe and the gateway reach the pod, not only localhost
+        uvicorn.run(app, host="0.0.0.0", port=args.port, access_log=False)  # noqa: S104
+
+
 def backfill(args: argparse.Namespace) -> None:
     """Predict the sessions that the daily pipeline missed, as it would have done then.
 
@@ -475,6 +493,13 @@ def build_parser() -> argparse.ArgumentParser:
     command.add_argument("--model-dir", type=Path, default=Path("/mnt/models"))
     command.add_argument("--port", type=int, default=8080)
     command.set_defaults(run=serve)
+
+    command = commands.add_parser("api", help="answer the prediction for one symbol")
+    command.add_argument("--model-url", required=True, help="base URL of the model server")
+    command.add_argument("--model-host", help="Host header, so that the gateway can pick the route")
+    command.add_argument("--model-name", required=True, help="name in the model server URLs")
+    command.add_argument("--port", type=int, default=8080)
+    command.set_defaults(run=api)
 
     command = commands.add_parser(
         "backfill", help="predict the sessions of the past that have no predictions"

@@ -591,6 +591,23 @@ def test_backfill_predicts_as_the_daily_pipeline_would_have(
     assert "no version was the champion at 2026-03-19 19:00" in caplog.text
 
 
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["prog", "api"],
+        ["prog", "api", "--model-url", "http://model"],
+        ["prog", "api", "--model-name", "vn30-return-5d"],
+    ],
+)
+def test_api_requires_model_url_and_name(monkeypatch: pytest.MonkeyPatch, argv: list[str]) -> None:
+    monkeypatch.setattr("sys.argv", argv)
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    assert exit_info.value.code == 2
+
+
 def test_materialize_requires_a_source(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("sys.argv", ["prog", "materialize"])
 

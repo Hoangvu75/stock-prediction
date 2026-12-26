@@ -23,6 +23,7 @@ import os
 import mlflow
 import pandas as pd
 import psycopg
+import psycopg_pool
 
 client = mlflow.MlflowClient()
 version = client.get_model_version_by_alias("vn30-return-5d", "champion")
