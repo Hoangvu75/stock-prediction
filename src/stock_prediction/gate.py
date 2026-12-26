@@ -160,7 +160,11 @@ def run_gate(version: int, features: pd.DataFrame, data: pd.DataFrame) -> list[C
         )
 
     failed = [check.name for check in checks if not check.passed]
-    client.set_model_version_tag(MODEL_NAME, str(version), "gate_failed", ",".join(failed))
+    if failed:
+        client.set_model_version_tag(MODEL_NAME, str(version), "gate_failed", ",".join(failed))
+    else:
+        # From an earlier verdict; there may be none, which is fine
+        client.delete_model_version_tag(MODEL_NAME, str(version), "gate_failed")
     client.set_model_version_tag(
         MODEL_NAME, str(version), GATE_TAG, "failed" if failed else GATE_PASSED
     )
