@@ -1,6 +1,6 @@
 # Stock Prediction MLOps: kế hoạch
 
-Cập nhật: 2026-12-26. Trạng thái: **xong Phase 3, tiếp theo là Phase 4**. Xem [bảng tiến độ](#đang-ở-đâu).
+Cập nhật: 2026-12-26. Trạng thái: **đang ở Phase 4, phần 1 trên 6**. Xem [bảng tiến độ](#đang-ở-đâu).
 
 ## 1. Mục tiêu
 
@@ -165,7 +165,7 @@ Mỗi phase chỉ xong khi đạt hết điều kiện ở mục "Xong khi".
 | 1. ML chạy ở local | Từ giá thô đến dự đoán, bằng lệnh gõ tay | ✅ 2026-12-24 |
 | 2. Platform bằng GitOps | Cluster có sẵn MLflow, Vault, backup, monitoring | ✅ 2026-12-25 |
 | 3. Pipeline trong cluster | Các lệnh của Phase 1 tự chạy theo lịch | ✅ 2026-12-26 |
-| **4. Serving** | **API trả dự đoán, đổi model bằng pull request** | **Tiếp theo** |
+| **4. Serving** | **API trả dự đoán, đổi model bằng pull request** | **Đang làm, phần 1 trên 6** |
 | 5. Giám sát và train lại | Biết khi nào model xuống phong độ | |
 | 6. Hardening | Image có chữ ký, quyền tối thiểu, load test | |
 | 7. Feast (mở rộng) | Feature store | |
@@ -281,16 +281,35 @@ Ghi chú: [chạy bù](notes/daily-pipeline.md#chạy-bù-backfill).
 
 ### Phase 4: Serving và đưa model lên production
 
-- KServe InferenceService; FastAPI đứng trước, nhận mã cổ phiếu, lấy feature, gọi model, ghi log dự đoán.
-- Dự đoán hằng ngày ghi thêm vào PostgreSQL để API tra được ngay từng mã. Trước Phase 4 chưa có gì đọc chúng, nên Phase 3 chỉ ghi vào R2.
-- Pipeline mở PR đổi model version: staging → smoke test → prod canary 10% → 100%.
-- Đo độ trễ của API trước khi nhận traffic thật. Việc này không nằm trong quality gate ở Phase 3, vì lúc đó chưa có API để đo.
-- **Xong khi:** đưa model mới lên và rollback chỉ bằng Git; canary chia traffic đúng tỉ lệ.
-- **Cần kiểm tra trước:** tài liệu KServe ghi MLflow runtime hỗ trợ MLflow 2, trong khi ta dùng MLflow 3; tài liệu cũng chưa nhất quán về version LightGBM. Hướng chính là lưu model ở định dạng LightGBM gốc và test với runtime LightGBM. Nếu không khớp thì viết `ServingRuntime` riêng.
-- **Đã thử trên máy này** (KServe 0.21.0, Cilium 1.20.6, Gateway API 1.6.3, K8s 1.35.0, model giả): canary 10% nhận 21/300 request, rollback và promote đều đúng, promote không restart pod canary. Ba điều rút ra:
-  - Canary bắt buộc dùng `predictor.model`. Khai báo `containers` trực tiếp thì webhook từ chối, nên phải viết `ServingRuntime` thay vì custom container.
-  - Phần canary phải ghi rõ `model.name: kserve-container`.
-  - KServe tự tạo HPA nên cần metrics-server.
+**Mục tiêu:** ai cần dự đoán thì gọi API là có ngay. Đổi model hay quay về bản cũ đều là một pull request.
+
+| Phần | Làm gì | Trạng thái |
+|---|---|---|
+| 1. Model server | Model chạy thành một service: gửi 18 feature vào, nhận dự đoán. KServe quản lý | |
+| 2. Kho feature online | Pipeline hằng ngày ghi thêm feature và dự đoán vào PostgreSQL, để tra một mã trong vài mili giây | |
+| 3. API | FastAPI: nhận mã cổ phiếu, lấy feature, gọi model server, ghi lại từng lần dự đoán | |
+| 4. Promote bằng Git | Hai môi trường `staging` và `prod`. Version đang chạy nằm trong Git, `champion` trên MLflow đi theo nó | |
+| 5. Canary | Model mới nhận 10% lượt gọi trước. So độ trễ và lỗi của hai bản, rồi lên 100% hoặc quay lại | |
+| 6. Pipeline mở pull request | Model qua gate thì pipeline hằng tuần tự mở PR. Việc của bạn chỉ còn đọc và merge | |
+
+**Phần 1, model server.**
+
+- Không dùng runtime LightGBM có sẵn của KServe. Nó chạy LightGBM 4.6 trong khi ta train bằng 4.7, chỉ đọc file `.bst`, và không kiểm tra feature gửi vào có đủ hay không. Ta khai báo `ServingRuntime` riêng, chạy bằng chính image đã train model.
+- KServe lấy model từ registry của MLflow theo số version, ví dụ `mlflow://vn30-return-5d/5`. Version chưa qua gate thì bị từ chối.
+- Đầu vào thiếu, thừa hoặc sai kiểu thì báo lỗi, không dự đoán.
+
+**Lưu ý cho phần 5**, từ lần thử KServe 0.21.0 với Cilium (model giả, canary 10% nhận 21/300 request, promote không restart pod canary):
+
+- Canary bắt buộc dùng `predictor.model`. Khai báo `containers` trực tiếp thì webhook từ chối.
+- Phần canary phải ghi rõ `model.name: kserve-container`.
+- KServe tự tạo HPA nên cần metrics-server.
+
+**Lưu ý chung:**
+
+- Trước Phase 4 chưa có gì đọc dự đoán, nên Phase 3 chỉ ghi vào R2.
+- Độ trễ không nằm trong quality gate ở Phase 3, vì lúc đó chưa có API để đo.
+
+**Xong khi:** đưa model mới lên và rollback chỉ bằng Git; canary chia traffic đúng tỉ lệ.
 
 ### Phase 5: Giám sát và train lại
 
