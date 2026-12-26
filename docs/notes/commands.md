@@ -20,6 +20,7 @@ MLflow chạy trên cluster, nên máy phải bật cluster và đặt biến `M
 | [8. Pipeline hằng ngày](#8-pipeline-hằng-ngày) | `argo list` → `argo get` → `argo logs` → `argo submit` |
 | [9. Duyệt model mới mỗi tuần](#9-duyệt-model-mới-mỗi-tuần) | `argo list --prefix weekly` → `argo logs` → `promote` |
 | [10. Hỏi model đang chạy](#10-hỏi-model-đang-chạy) | `curl .../v1/models/vn30-return-5d` |
+| [11. Tra một mã](#11-tra-một-mã-trong-online-store) | `psql store -c "select ..."` |
 
 Cluster tự dự đoán mỗi tối, và mỗi thứ Bảy tự làm việc 2 cùng phần `train`, `gate` của việc 3. Phần còn lại là của bạn: quyết định dùng model nào, xử lý khi hỏng, và thử cải tiến. Bạn chỉ còn tự gõ việc 2 và 3 khi luyện tập hoặc khi thử ý tưởng mới.
 
@@ -197,6 +198,7 @@ Hoặc xem trên <http://workflows.localhost>. Trên trang đó bạn cũng ch�
 | `validate` | Giá sai, log ghi rõ mã và ngày | Như [mục 5](#5-pipeline-báo-lỗi): chờ nguồn sửa rồi chạy lại, đừng nới luật cho qua |
 | `predict` | Chưa có `champion`, hoặc model không nhận đúng các feature hiện tại | [Mục 3](#3-ra-model-mới), hoặc rollback theo [mục 4](#4-model-mới-tệ-quay-về-bản-cũ) |
 | `publish`, `published`, `publish-backfill` | `AccessDenied`: token R2 thiếu quyền ghi hoặc sai bucket | Sửa quyền của token trên Cloudflare. Nếu token đổi key thì cập nhật secret `pipeline/r2` trong Vault |
+| `materialize`, `materialize-backfill` | PostgreSQL không trả lời, hoặc một phiên trên R2 bị hỏng, log ghi rõ phiên nào | Dự đoán đã nằm trên R2, không mất gì. Lần chạy sau tự chép bù. Muốn chép ngay thì xem [mục 11](#11-tra-một-mã-trong-online-store) |
 | `backfill` | `no version was the champion at ...`: không biết tối hôm đó version nào là `champion` | Dự đoán hôm nay đã lưu xong, không gấp. Xem tag `champion_since` của các version trên MLflow |
 
 **Chạy lại bằng tay**, trong tối hôm đó:
@@ -256,6 +258,28 @@ kubectl -n prod get pod                                                 # server
 | Có một pod `Init:Error` hoặc `Init:CrashLoopBackOff`, Argo CD báo `Degraded` | Version mới không lấy về được, bản cũ vẫn phục vụ. Xem lý do: `kubectl -n prod logs <pod> -c storage-initializer` |
 
 Đổi version: sửa số trong `apps/serving/model.yaml` của repo gitops rồi merge. Rollback là `git revert`.
+
+## 11. Tra một mã trong online store
+
+Feature và dự đoán của mỗi phiên được chép từ R2 sang PostgreSQL. Vì sao cần cả hai nơi: [online-store.md](online-store.md).
+
+```sh
+# dự đoán của BSR, phiên mới nhất ở trên cùng
+kubectl -n prod exec online-store-1 -c postgres -- psql store -c \
+  "select * from predictions where symbol = 'BSR' order by session desc limit 5"
+
+# feature mà model đã nhận tối hôm đó
+kubectl -n prod exec online-store-1 -c postgres -- psql store -c \
+  "select session, jsonb_pretty(features) from features where symbol = 'BSR' order by session desc limit 1"
+```
+
+**Thiếu phiên hoặc nghi số sai?** Đừng sửa trong PostgreSQL. R2 mới là bản gốc, chép lại từ đó:
+
+```sh
+argo -n pipeline submit --from workflowtemplate/daily --entrypoint materialize -p session=2026-12-25 --watch
+```
+
+Lệnh này chỉ chạy bước chép, không tải giá hay dự đoán lại. Nó ghi đè phiên bạn ghi trong lệnh và chép thêm mọi phiên còn thiếu.
 
 ## Tự thực hành
 
@@ -420,6 +444,34 @@ Con số trùng với `predict`, vì cùng model, cùng feature, cùng thư vi�
 
 1. Trả về `422` với `missing ret_60; unknown return_60`. Server biết model cần đúng những feature nào. Bản thân LightGBM không biết điều đó: nó chỉ đếm đủ 18 cột, không đọc tên cột. Gửi đủ 18 cột sai thứ tự thì nó vẫn đoán, và đoán sai ([số đo](model-server.md#lỗi-đặc-trưng-trainingserving-skew)).
 2. Vẫn trả về một dự đoán, gần như không khác số đúng. 5000 là một con số hợp lệ, và server không biết RSI chỉ từ 0 đến 100. Đây là lý do dữ liệu phải được kiểm tra ngay khi tạo ra, ở bước `validate` và `features`. Trông chờ model tự phát hiện thì quá muộn.
+
+</details>
+
+**Bài 11. Bản gốc và bản sao.** Xem dự đoán của BSR trong online store:
+
+```sh
+kubectl -n prod exec online-store-1 -c postgres -- psql store -c \
+  "select * from predictions where symbol = 'BSR' and session = '2026-12-25'"
+```
+
+1. Ở bài 10, model server trả lời BSR `0.0471`. Con số ở đây khác. Vì sao? Có bên nào sai không?
+2. Giả làm người sửa nhầm dữ liệu, cho BSR tăng 50%:
+
+   ```sh
+   kubectl -n prod exec online-store-1 -c postgres -- psql store -c \
+     "update predictions set prediction = 0.5 where symbol = 'BSR' and session = '2026-12-25'"
+   ```
+
+   Đoán xem: lệnh `argo ... --entrypoint materialize` ở [mục 11](#11-tra-một-mã-trong-online-store) có sửa lại được không? Chạy rồi xem lại.
+3. Nếu ngày mai có người đọc online store trước khi bạn chạy lệnh đó, họ có biết con số 50% là sai không?
+
+Đạt khi: nói được vì sao chỉ chép một chiều, từ R2 sang PostgreSQL.
+
+<details><summary>Đáp án</summary>
+
+1. Cột `model_version` ghi `3`: tối 25/12 `champion` là version 3. Model server đang chạy version 5, được chọn hôm sau. Cả hai đều đúng, chỉ là của hai model khác nhau.
+2. Có. Lệnh chép xóa các dòng của phiên đó rồi ghi lại từ R2, nên BSR trở về `0.0447`.
+3. Không. 0.5 vẫn là một con số hợp lệ, và database không biết nó sai. Vì vậy không ai được sửa bản sao: chỉ có một nơi để sửa thì chỉ có một nơi có thể sai, và chép lại là hết. Nếu cả hai nơi đều được sửa, khi chúng lệch nhau sẽ không biết tin bên nào.
 
 </details>
 

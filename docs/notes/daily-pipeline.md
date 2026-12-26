@@ -10,7 +10,8 @@
 | `features` | `features` | Tính feature |
 | `predict` | `predict` | Lấy `champion` từ MLflow, dự đoán lợi suất 5 phiên tới |
 | `publish` | không có | Cất giá, feature và dự đoán lên R2 |
-| `published`, `backfill`, `publish-backfill` | `backfill` | Tìm các phiên trước đây chưa có dự đoán, dự đoán bù, cất lên R2 |
+| `materialize` | `materialize` | Chép feature và dự đoán từ R2 sang PostgreSQL, để tra một mã thật nhanh. Vì sao cần: [online-store.md](online-store.md) |
+| `published`, `backfill`, `publish-backfill`, `materialize-backfill` | `backfill` | Tìm các phiên trước đây chưa có dự đoán, dự đoán bù, cất lên R2 rồi chép sang PostgreSQL |
 
 Pipeline này **không train**. Nó dùng `champion` có sẵn. Train là việc của luồng hằng tuần.
 
@@ -68,7 +69,7 @@ Lưu cả giá và feature, không chỉ dự đoán, vì hai lý do:
 
 | Lỗi | Pipeline làm gì | Vì sao |
 |---|---|---|
-| DNSE, MLflow hoặc R2 không trả lời | Thử lại vài lần | Mạng thường tự hết lỗi |
+| DNSE, MLflow, R2 hoặc PostgreSQL không trả lời | Thử lại vài lần | Mạng thường tự hết lỗi |
 | Giá hôm nay chưa đủ | Chờ 10 phút, thử lại | Giá sẽ về |
 | `validate` thấy giá sai | Dừng ngay, không dự đoán | Thử lại vẫn là dữ liệu đó. Thà không có dự đoán còn hơn có dự đoán sai |
 
