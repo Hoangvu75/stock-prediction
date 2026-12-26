@@ -21,6 +21,7 @@ MLflow chạy trên cluster, nên máy phải bật cluster và đặt biến `M
 | [9. Duyệt model mới mỗi tuần](#9-duyệt-model-mới-mỗi-tuần) | `argo list --prefix weekly` → `argo logs` → `promote` |
 | [10. Hỏi model đang chạy](#10-hỏi-model-đang-chạy) | `curl .../v1/models/vn30-return-5d` |
 | [11. Tra một mã](#11-tra-một-mã-trong-online-store) | `psql store -c "select ..."` |
+| [12. Hỏi API](#12-hỏi-api-và-xem-nó-đã-trả-lời-gì) | `curl http://api.localhost/predictions/BSR` |
 
 Cluster tự dự đoán mỗi tối, và mỗi thứ Bảy tự làm việc 2 cùng phần `train`, `gate` của việc 3. Phần còn lại là của bạn: quyết định dùng model nào, xử lý khi hỏng, và thử cải tiến. Bạn chỉ còn tự gõ việc 2 và 3 khi luyện tập hoặc khi thử ý tưởng mới.
 
@@ -281,6 +282,27 @@ argo -n pipeline submit --from workflowtemplate/daily --entrypoint materialize -
 
 Lệnh này chỉ chạy bước chép, không tải giá hay dự đoán lại. Nó ghi đè phiên bạn ghi trong lệnh và chép thêm mọi phiên còn thiếu.
 
+## 12. Hỏi API và xem nó đã trả lời gì
+
+API nhận mã cổ phiếu, tự lấy feature, hỏi model rồi trả lời. Mỗi câu trả lời được ghi lại một dòng, để sau này so với giá thật. Vì sao: [prediction-api.md](prediction-api.md).
+
+```sh
+curl http://api.localhost/predictions/BSR
+
+# 10 câu trả lời gần nhất
+kubectl -n prod exec online-store-1 -c postgres -- psql store -c \
+  "select * from api.prediction_log order by id desc limit 10"
+```
+
+Cột `answered_at` là giờ UTC, cộng 7 tiếng thì ra giờ Việt Nam. Hoặc hỏi trên trang web: mở <http://api.localhost/docs>, chọn dòng `/predictions/{symbol}`, bấm **Try it out**.
+
+| Trả về | Nghĩa là gì | Cách xử lý |
+|---|---|---|
+| `200`, nhưng `session` là ngày cũ | API khỏe, còn pipeline hằng ngày đã dừng | [Mục 8](#8-pipeline-hằng-ngày) |
+| `404` | Mã không có trong phiên mới nhất | Kiểm tra mã có thuộc VN30 không |
+| `502` | Model server từ chối feature: thường là model và feature không khớp nhau | `kubectl -n prod logs deploy/prediction-api`, log ghi rõ feature nào |
+| `503` | PostgreSQL hoặc model server không trả lời | Câu trả lời ghi rõ bên nào. `kubectl -n prod get pod` |
+
 ## Tự thực hành
 
 Bắt đầu khi `git status` báo sạch. Đọc đề, tự gõ lệnh từ trí nhớ, bí mới mở đáp án. Bài 1 và 2 nên làm mỗi ngày có giao dịch; bài 3 đến 10 mỗi tuần một lần.
@@ -472,6 +494,48 @@ kubectl -n prod exec online-store-1 -c postgres -- psql store -c \
 1. Cột `model_version` ghi `3`: tối 25/12 `champion` là version 3. Model server đang chạy version 5, được chọn hôm sau. Cả hai đều đúng, chỉ là của hai model khác nhau.
 2. Có. Lệnh chép xóa các dòng của phiên đó rồi ghi lại từ R2, nên BSR trở về `0.0447`.
 3. Không. 0.5 vẫn là một con số hợp lệ, và database không biết nó sai. Vì vậy không ai được sửa bản sao: chỉ có một nơi để sửa thì chỉ có một nơi có thể sai, và chép lại là hết. Nếu cả hai nơi đều được sửa, khi chúng lệch nhau sẽ không biết tin bên nào.
+
+</details>
+
+**Bài 12. Dự đoán sai mà không có lỗi.** Hỏi API ba lần:
+
+```sh
+curl http://api.localhost/predictions/FPT
+curl http://api.localhost/predictions/BSR
+curl http://api.localhost/predictions/XYZ
+```
+
+Giờ gây một lỗi có thật trong nghề: ai đó đổi cách tính `ret_60` từ tỉ lệ sang phần trăm, nên con số lớn gấp 100 lần.
+
+```sh
+kubectl -n prod exec online-store-1 -c postgres -- psql store -c \
+  "update features set features = jsonb_set(features, '{ret_60}', to_jsonb((features->>'ret_60')::float * 100)) where symbol = 'FPT' and session = '2026-12-25'"
+```
+
+**Đoán trước**: hỏi lại FPT thì API trả về mã lỗi nào? Hỏi thử, rồi xem bảng log:
+
+```sh
+curl -i http://api.localhost/predictions/FPT
+
+kubectl -n prod exec online-store-1 -c postgres -- psql store -c \
+  "select * from api.prediction_log order by id"
+```
+
+1. Vì sao `XYZ` không có trong bảng log?
+2. Hai dòng của FPT có cùng `session`, cùng `model_version`, nhưng `prediction` khác nhau. Từ đó suy ra được cái gì đã thay đổi?
+3. Sửa lại online store bằng lệnh ở [mục 11](#11-tra-một-mã-trong-online-store), rồi hỏi FPT lần nữa. Con số có về như cũ không?
+
+Đạt khi: trả lời được câu 2 mà không cần xem đáp án.
+
+<details><summary>Đáp án</summary>
+
+API trả về `200`, không có lỗi nào. Dự đoán của FPT nhảy từ `+0,43%` lên `+2,57%`, và nếu chỉ nhìn con số mới thì không thấy gì lạ.
+
+1. API trả `404`, tức là không đưa ra dự đoán nào. Không có dự đoán thì không có gì để chấm điểm.
+2. Dự đoán chỉ phụ thuộc vào hai thứ: model và feature. Cùng `model_version` nghĩa là model không đổi, vậy **feature đã đổi**. Cùng một phiên thì feature không được phép đổi, nên có người đã sửa hoặc pipeline đã ghi đè.
+3. Có. Feature đúng vẫn nằm trên R2, và `materialize` chép lại.
+
+Nếu không có bảng log, bạn sẽ không biết đã từng có câu trả lời `+2,57%`.
 
 </details>
 

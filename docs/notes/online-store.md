@@ -36,6 +36,8 @@ Bước này chép phiên hôm nay trước. Sau đó nó so hai bên và chép 
 | `features` | Một mã, một phiên | `symbol`, `session`, `features` (18 con số, dạng JSON) |
 | `predictions` | Một mã, một phiên | `symbol`, `session`, `prediction`, `model_version` |
 
+Database này còn có bảng `prediction_log`, do API ghi. Nó không phải bản sao mà là bản gốc: [prediction-api.md](prediction-api.md#prediction-log-vì-sao-phải-ghi-lại).
+
 Con số được chép **chính xác từng bit**. Nghe có vẻ cầu kỳ, nhưng chỉ cần làm tròn khác đi, một cây quyết định có thể rẽ sang nhánh khác. Khi đó API và pipeline cho ra hai dự đoán khác nhau cho cùng một mã, cùng một phiên. Đó cũng là skew.
 
 ## Feast là gì?

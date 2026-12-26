@@ -73,6 +73,6 @@ KServe đọc dòng đó và làm phần còn lại:
 
 Hiện tại `promote` và file này **chưa liên quan đến nhau**: pipeline hằng ngày dùng `champion` trên MLflow, còn server dùng version trong Git. Phần 4 sẽ gộp lại, để Git là nơi duy nhất quyết định.
 
-## Còn thiếu gì
+## Ai gọi server này
 
-Muốn hỏi về BSR, bạn phải tự gửi đủ 18 feature. Không người dùng nào làm vậy. Họ chỉ muốn gửi chữ "BSR". Vì thế phần 2 cất feature mới nhất vào database, và phần 3 dựng một API nhận mã cổ phiếu, tự lấy feature rồi gọi server này.
+Không người dùng nào tự gửi đủ 18 feature. Họ chỉ muốn gửi chữ "BSR". Vì vậy phía trước có một API nhận mã cổ phiếu, tự lấy feature từ [online store](online-store.md) rồi gọi server này: [prediction-api.md](prediction-api.md).
