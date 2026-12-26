@@ -1,6 +1,7 @@
 """The model registry: numbered model versions, and an alias for the version in use."""
 
 from collections.abc import Callable
+from datetime import datetime
 from importlib.metadata import version as installed_version
 from pathlib import Path
 
@@ -8,6 +9,7 @@ import mlflow
 import pandas as pd
 from mlflow.models import ModelSignature, infer_signature
 
+from stock_prediction.data.sources import VN_TZ
 from stock_prediction.evaluation import walk_forward
 from stock_prediction.features import FEATURES
 from stock_prediction.models import LightGbmModel, LinearModel, Model
@@ -16,12 +18,18 @@ from stock_prediction.tracking import log_scores, version_tags
 EXPERIMENT = "training"
 MODEL_NAME = "vn30-return-5d"
 CHAMPION = "champion"
+# When a version became the champion, once for every time. MLflow keeps no history of an alias.
+SINCE_TAG = "champion_since"
 GATE_TAG = "gate"
 GATE_PASSED = "passed"
 
 
 class UncommittedCodeError(Exception):
     """The running code differs from its commit, so the model could not be rebuilt from Git."""
+
+
+class NoChampionError(Exception):
+    """No version was the champion at that time."""
 
 
 class GateNotPassedError(Exception):
@@ -93,24 +101,49 @@ def train_and_register(
 def promote(version: int, *, skip_gate: bool = False) -> int | None:
     """Make a version the champion and return the previous one, if there was one."""
     client = mlflow.MlflowClient()
+    tags = client.get_model_version(MODEL_NAME, str(version)).tags
     if not skip_gate:
-        verdict = client.get_model_version(MODEL_NAME, str(version)).tags.get(GATE_TAG)
+        verdict = tags.get(GATE_TAG)
         if verdict != GATE_PASSED:
             raise GateNotPassedError(
                 f"version {version} has not passed the gate (verdict: {verdict or 'not checked'}); "
                 f"see `stock-prediction gate --version {version}`. Use --skip-gate only for a "
                 "rollback"
             )
-    previous = client.get_registered_model(MODEL_NAME).aliases.get(CHAMPION)
+    alias = client.get_registered_model(MODEL_NAME).aliases.get(CHAMPION)
+    # A number from a local store, but text from a server
+    previous = None if alias is None else int(alias)
     client.set_registered_model_alias(MODEL_NAME, CHAMPION, str(version))
-    return None if previous is None else int(previous)
+    since = tags.get(SINCE_TAG, "")
+    if previous != version or not since:
+        times = [*since.split(), datetime.now(VN_TZ).isoformat(timespec="seconds")]
+        client.set_model_version_tag(MODEL_NAME, str(version), SINCE_TAG, " ".join(times))
+    return previous
 
 
-def predict_with_champion(features: pd.DataFrame) -> pd.DataFrame:
-    """Predictions of the champion, each with the version that made it."""
-    version = mlflow.MlflowClient().get_model_version_by_alias(MODEL_NAME, CHAMPION).version
-    # By number, not by alias: the alias could move between the two calls
+def champion() -> int:
+    return int(mlflow.MlflowClient().get_model_version_by_alias(MODEL_NAME, CHAMPION).version)
+
+
+def champion_at(moment: datetime) -> int:
+    """The version that was the champion at a moment of the past.
+
+    Today's champion may have learned from the sessions that a prediction for that moment is about.
+    """
+    promoted = [
+        (since, int(version.version))
+        for version in mlflow.search_model_versions(filter_string=f"name = '{MODEL_NAME}'")
+        for since in map(datetime.fromisoformat, version.tags.get(SINCE_TAG, "").split())
+        if since <= moment
+    ]
+    if not promoted:
+        raise NoChampionError(f"no version was the champion at {moment:%Y-%m-%d %H:%M}")
+    return max(promoted)[1]
+
+
+def predict_with(version: int, features: pd.DataFrame) -> pd.DataFrame:
+    """Predictions of a version, each with its number."""
     model = mlflow.pyfunc.load_model(f"models:/{MODEL_NAME}/{version}")
     return features[["date", "symbol"]].assign(
-        prediction=model.predict(features[list(FEATURES)]), model_version=int(version)
+        prediction=model.predict(features[list(FEATURES)]), model_version=version
     )

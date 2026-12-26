@@ -1,3 +1,4 @@
+from datetime import datetime, tzinfo
 from functools import partial
 from pathlib import Path
 
@@ -80,13 +81,14 @@ def test_register_promote_predict_and_roll_back(data: pd.DataFrame, name: str) -
     assert versions == [1, 2]
     assert not np.allclose(expected(first), expected(second))
     with pytest.raises(mlflow.MlflowException, match="champion"):
-        registry.predict_with_champion(latest)
+        registry.champion()
     with pytest.raises(registry.GateNotPassedError, match="gate --version 1"):
         registry.promote(1)
     # promote 1, move on to 2, roll back to 1
     for version, previous, params in ((1, None, first), (2, 1, second), (1, 2, first)):
         assert registry.promote(version, skip_gate=True) == previous
-        predictions = registry.predict_with_champion(latest)
+        assert registry.champion() == version
+        predictions = registry.predict_with(version, latest)
         assert list(predictions.columns) == ["date", "symbol", "prediction", "model_version"]
         np.testing.assert_allclose(predictions["prediction"], expected(params))
         assert (predictions["model_version"] == version).all()
@@ -108,7 +110,7 @@ def test_register_promote_predict_and_roll_back(data: pd.DataFrame, name: str) -
         with pytest.raises(mlflow.MlflowException):
             registry.promote(3, skip_gate=skip_gate)
     with pytest.raises(mlflow.MlflowException, match="schema"):
-        registry.predict_with_champion(latest.assign(rsi_14="high"))
+        registry.predict_with(1, latest.assign(rsi_14="high"))
 
 
 @pytest.mark.usefixtures("code_state")
@@ -128,7 +130,40 @@ def test_sessions_after_the_test_period_change_the_model_but_not_its_score(
         assert run_id is not None
         scores.append(client.get_run(run_id).data.metrics)
         registry.promote(version, skip_gate=True)
-        predictions.append(registry.predict_with_champion(latest)["prediction"])
+        predictions.append(registry.predict_with(version, latest)["prediction"])
 
     assert scores[0] == scores[1]
     assert not np.allclose(predictions[0], predictions[1])
+
+
+@pytest.mark.usefixtures("code_state")
+def test_the_champion_of_a_moment_in_the_past(
+    data: pd.DataFrame, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = ""
+
+    class FixedTime(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> datetime:  # type: ignore[override]
+            return datetime.fromisoformat(now).astimezone(tz)
+
+    monkeypatch.setattr(registry, "datetime", FixedTime)
+    for _ in range(3):
+        registry.train_and_register(data, [], "ridge", LinearModel)
+    # the last one is the champion already, so nothing changes on Saturday
+    for day, version in ((21, 1), (23, 2), (25, 1), (26, 1)):
+        now = f"2026-12-{day}T10:00:00+07:00"
+        registry.promote(version, skip_gate=True)
+
+    def champion_at(moment: str) -> int:
+        return registry.champion_at(datetime.fromisoformat(moment))
+
+    with pytest.raises(registry.NoChampionError, match="2026-12-21 09:59"):
+        champion_at("2026-12-21T09:59:59+07:00")
+    assert champion_at("2026-12-21T10:00:00+07:00") == 1
+    assert champion_at("2026-12-23T09:59:59+07:00") == 1
+    assert champion_at("2026-12-23T03:00:00+00:00") == 2
+    assert champion_at("2026-12-24T19:00:00+07:00") == 2
+    assert champion_at("2027-01-01T19:00:00+07:00") == 1
+    tags = mlflow.MlflowClient().get_model_version(registry.MODEL_NAME, "1").tags
+    assert tags["champion_since"] == "2026-12-21T10:00:00+07:00 2026-12-25T10:00:00+07:00"

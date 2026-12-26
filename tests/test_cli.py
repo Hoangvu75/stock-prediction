@@ -490,3 +490,86 @@ def test_a_version_that_fails_the_gate_is_promoted_only_when_skipping_it(
     assert "verdict: failed" in errors[1]
     assert "skipped the gate for version 1" in caplog.text
     assert "champion: version none -> 1" in caplog.text
+
+
+@pytest.mark.usefixtures("params_file")
+def test_backfill_predicts_as_the_daily_pipeline_would_have(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO)
+    write_features_and_target(tmp_path, signal=0.01)
+    features = pd.read_parquet(tmp_path / "features.parquet")
+    prices = features[["symbol", "date"]].assign(close=1.0)
+    prices.to_parquet(tmp_path / "prices.parquet")
+    (tmp_path / "universe.yaml").write_text(UNIVERSE, encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "stock_prediction.registry.version_tags", lambda files: {"git_dirty": "false"}
+    )
+    now = ""
+
+    class FixedTime(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> datetime:  # type: ignore[override]
+            return datetime.fromisoformat(now).astimezone(tz)
+
+    monkeypatch.setattr(cli, "datetime", FixedTime)
+    monkeypatch.setattr("stock_prediction.registry.datetime", FixedTime)
+
+    def run(command: str, *argv: str) -> None:
+        monkeypatch.setattr("sys.argv", ["prog", command, *argv])
+        cli.main()
+
+    def predict(day: str) -> pd.DataFrame:
+        """What the daily pipeline publishes, which knows nothing of the days that follow."""
+        Path("then").mkdir(exist_ok=True)
+        features[features["date"] <= day].to_parquet("then/features.parquet")
+        run("predict", "--features-dir", "then", "--universe", "universe.yaml", "--output-dir", ".")
+        return pd.read_parquet(f"{day}.parquet")
+
+    # Version 2 takes over on Wednesday the 25th, after the prediction of that evening
+    expected: dict[str, pd.DataFrame] = {}
+    for version, model, moment, days in (
+        ("1", "ridge", "2026-03-23T10:00:00+07:00", ("2026-03-23", "2026-03-24", "2026-03-25")),
+        ("2", "lightgbm", "2026-03-25T19:30:00+07:00", ("2026-03-26", "2026-03-30")),
+    ):
+        now = moment
+        run("train", "--features-dir", ".", "--model", model)
+        run("promote", "--version", version, "--skip-gate")
+        expected |= {day: predict(day) for day in days}
+
+    now = "2026-03-31T21:00:00+07:00"
+    backfill = ("--features-dir", ".", "--prices", "prices.parquet", "--universe", "universe.yaml")
+    published = Path("published.txt")
+    published.write_text("2026-03-20/predictions.parquet\n2026-03-27/predictions.parquet\n")
+    run("backfill", *backfill, "--published", "published.txt", "--output-dir", "out")
+
+    # neither the published ones, nor any before them, nor today
+    assert sorted(path.name for path in Path("out").iterdir()) == sorted(expected)
+    for day, predictions in expected.items():
+        pd.testing.assert_frame_equal(
+            pd.read_parquet(f"out/{day}/predictions.parquet"), predictions
+        )
+        for name in ("prices", "features"):
+            assert pd.read_parquet(f"out/{day}/{name}.parquet")["date"].max() == pd.Timestamp(day)
+    assert "5 sessions to predict: 2026-03-23, 2026-03-24" in caplog.text
+    assert "2026-03-25: 2 symbols, version 1" in caplog.text
+    assert "2026-03-26: 2 symbols, version 2" in caplog.text
+    assert "no prediction for" not in caplog.text
+
+    # a member without a price on that day
+    gone = (features["symbol"] == "CCC") & (features["date"] == "2026-03-26")
+    features[~gone].to_parquet("features.parquet")
+    run("backfill", *backfill, "--published", "published.txt", "--output-dir", "out")
+    assert "2026-03-26: no prediction for CCC" in caplog.text
+
+    # nothing is published yet, so nothing is missing
+    published.write_text("")
+    run("backfill", *backfill, "--published", "published.txt", "--output-dir", "empty")
+    assert list(Path("empty").iterdir()) == []
+
+    # before there was a champion
+    published.write_text("2026-03-18/predictions.parquet\n")
+    with pytest.raises(SystemExit, match="1"):
+        run("backfill", *backfill, "--published", "published.txt", "--output-dir", "early")
+    assert "no version was the champion at 2026-03-19 19:00" in caplog.text
