@@ -1,0 +1,336 @@
+import json
+import logging
+from collections.abc import Callable, Iterator
+from datetime import date
+from functools import partial
+from pathlib import Path
+
+import httpx
+import mlflow
+import numpy as np
+import pandas as pd
+import psycopg
+import pytest
+from fastapi.testclient import TestClient
+from psycopg_pool import ConnectionPool
+
+from stock_prediction import api, online, registry, serving
+from stock_prediction.features import FEATURES
+from stock_prediction.models import LightGbmModel
+from stock_prediction.target import HORIZON
+from tests.conftest import DAYS
+from tests.test_online import write_session
+
+SESSION = date(2026, 12, 25)
+MODEL = "vn30-return-5d"
+SERVICE = "returns"
+
+
+@pytest.fixture
+def pool(db: psycopg.Connection[tuple[object, ...]]) -> Iterator[ConnectionPool]:
+    row = db.execute("SELECT current_schema()").fetchone()
+    assert row is not None and isinstance(row[0], str)
+    created = api.connection_pool(
+        kwargs={"options": f"-c search_path={row[0]}", "application_name": row[0]}
+    )
+    yield created
+    created.close()
+
+
+def store(
+    db: psycopg.Connection[tuple[object, ...]],
+    root: Path,
+    day: str,
+    symbols: list[str],
+) -> None:
+    write_session(root, day, symbols)
+    online.materialize(str(root), db, None)
+
+
+def logged(db: psycopg.Connection[tuple[object, ...]]) -> list[tuple[object, ...]]:
+    try:
+        return list(
+            db.execute(
+                "SELECT symbol, session, prediction, model_version FROM prediction_log ORDER BY id"
+            )
+        )
+    except psycopg.errors.UndefinedTable:
+        return []
+
+
+def answering(
+    prediction: float = 0.047, version: int = 5
+) -> tuple[httpx.Client, list[httpx.Request]]:
+    seen: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"predictions": [prediction], "model_version": version})
+
+    return httpx.Client(transport=httpx.MockTransport(handle), base_url="http://model"), seen
+
+
+def client_for(pool: ConnectionPool, model: httpx.Client, name: str = MODEL) -> TestClient:
+    return TestClient(api.create_app(pool, model, name))
+
+
+@pytest.mark.usefixtures("code_state")
+def test_end_to_end_matches_the_model_on_the_same_row(
+    db: psycopg.Connection[tuple[object, ...]],
+    pool: ConnectionPool,
+    data: pd.DataFrame,
+    tmp_path: Path,
+) -> None:
+    version = registry.train_and_register(
+        data, [], "lightgbm", partial(LightGbmModel, n_estimators=5, num_leaves=4)
+    )
+    mlflow.MlflowClient().set_model_version_tag(
+        registry.MODEL_NAME, str(version), registry.GATE_TAG, registry.GATE_PASSED
+    )
+    directory = tmp_path / "model"
+    serving.fetch_model(f"mlflow://{registry.MODEL_NAME}/{version}", directory)
+    day = DAYS[-1].date()
+    latest = data[data["date"] == DAYS[-1]]
+    folder = tmp_path / "store" / day.isoformat()
+    folder.mkdir(parents=True)
+    latest[["symbol", "date", *FEATURES]].to_parquet(folder / "features.parquet")
+    pd.DataFrame(
+        {
+            "date": latest["date"],
+            "symbol": latest["symbol"],
+            "prediction": 0.0,
+            "model_version": version,
+        }
+    ).to_parquet(folder / "predictions.parquet")
+    online.materialize(str(tmp_path / "store"), db, None)
+
+    row = latest[latest["symbol"] == "AAA"]
+    loaded = mlflow.pyfunc.load_model(str(directory))
+    expected = float(
+        np.asarray(loaded.predict(row[list(FEATURES)]), dtype="float64").reshape(-1)[0]
+    )
+    model = TestClient(serving.create_app(SERVICE, directory))
+    with client_for(pool, model, SERVICE) as client:
+        assert client.get("/docs").status_code == 200
+        response = client.get("/predictions/AAA")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body == {
+        "symbol": "AAA",
+        "session": day.isoformat(),
+        "prediction": expected,
+        "horizon": HORIZON,
+        "model_version": version,
+    }
+    assert logged(db) == [("AAA", day, expected, version)]
+
+
+def test_lower_case_is_the_same_symbol_and_other_characters_are_refused(
+    db: psycopg.Connection[tuple[object, ...]], pool: ConnectionPool, tmp_path: Path
+) -> None:
+    store(db, tmp_path, "2026-12-25", ["BSR"])
+    model, _ = answering()
+    with client_for(pool, model) as client:
+        lower = client.get("/predictions/bsr")
+        upper = client.get("/predictions/BSR")
+        refused = client.get("/predictions/BS-R")
+
+    assert lower.status_code == 200
+    assert upper.status_code == 200
+    assert lower.json() == upper.json()
+    assert lower.json()["symbol"] == "BSR"
+    assert refused.status_code == 422
+
+
+def test_a_symbol_that_left_the_index_is_not_answered_from_old_features(
+    db: psycopg.Connection[tuple[object, ...]], pool: ConnectionPool, tmp_path: Path
+) -> None:
+    store(db, tmp_path, "2026-12-24", ["AAA", "BBB"])
+    store(db, tmp_path, "2026-12-25", ["AAA"])
+    model, seen = answering()
+    with client_for(pool, model) as client:
+        response = client.get("/predictions/BBB")
+
+    assert response.status_code == 404
+    assert "BBB" in response.json()["detail"]
+    assert "2026-12-25" in response.json()["detail"]
+    assert seen == []
+    assert logged(db) == []
+
+
+def test_no_session_yet_is_unavailable(
+    db: psycopg.Connection[tuple[object, ...]], pool: ConnectionPool, tmp_path: Path
+) -> None:
+    online.materialize(str(tmp_path), db, None)
+    model, seen = answering()
+    with client_for(pool, model) as client:
+        response = client.get("/predictions/BSR")
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "no features yet"
+    assert seen == []
+    assert logged(db) == []
+
+
+def test_missing_features_table_is_unavailable(
+    db: psycopg.Connection[tuple[object, ...]],
+    pool: ConnectionPool,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.ERROR)
+    model, seen = answering()
+    with client_for(pool, model) as client:
+        response = client.get("/predictions/BSR")
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "the database does not answer"
+    assert "does not answer" in caplog.text
+    assert seen == []
+    assert logged(db) == []
+
+
+def _timeout(request: httpx.Request) -> httpx.Response:
+    raise httpx.ReadTimeout("slow", request=request)
+
+
+def _refused(request: httpx.Request) -> httpx.Response:
+    raise httpx.ConnectError("down", request=request)
+
+
+def _status(code: int, text: str) -> Callable[[httpx.Request], httpx.Response]:
+    def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(code, text=text)
+
+    return handle
+
+
+def _json(body: object) -> Callable[[httpx.Request], httpx.Response]:
+    def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            content=json.dumps(body, allow_nan=True),
+            headers={"content-type": "application/json"},
+        )
+
+    return handle
+
+
+@pytest.mark.parametrize(
+    ("handler", "status", "detail"),
+    [
+        (_timeout, 503, "the model server does not answer"),
+        (_refused, 503, "the model server does not answer"),
+        (_status(500, "boom"), 503, "the model server does not answer"),
+        (_status(422, '{"detail": "bad"}'), 502, "the model server refused the features"),
+        (
+            _json({"predictions": [float("nan")], "model_version": 5}),
+            502,
+            "the model server gave an unusable answer",
+        ),
+        (
+            _json({"predictions": [0.1, 0.2], "model_version": 5}),
+            502,
+            "the model server gave an unusable answer",
+        ),
+        (_json({"predictions": [0.1]}), 502, "the model server gave an unusable answer"),
+    ],
+)
+def test_a_bad_model_answer_is_not_logged(
+    db: psycopg.Connection[tuple[object, ...]],
+    pool: ConnectionPool,
+    tmp_path: Path,
+    handler: Callable[[httpx.Request], httpx.Response],
+    status: int,
+    detail: str,
+) -> None:
+    store(db, tmp_path, "2026-12-25", ["BSR"])
+    model = httpx.Client(transport=httpx.MockTransport(handler), base_url="http://model")
+    with client_for(pool, model) as client:
+        response = client.get("/predictions/BSR")
+
+    assert response.status_code == status
+    assert response.json()["detail"] == detail
+    assert logged(db) == []
+
+
+def test_a_failed_insert_still_answers_and_logs_the_row(
+    db: psycopg.Connection[tuple[object, ...]],
+    pool: ConnectionPool,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.ERROR)
+    store(db, tmp_path, "2026-12-25", ["BSR"])
+    model, _ = answering(prediction=0.047, version=5)
+    with client_for(pool, model) as client:
+        db.execute("DROP TABLE prediction_log")
+        response = client.get("/predictions/BSR")
+
+    assert response.status_code == 200
+    assert response.json()["prediction"] == 0.047
+    assert "BSR" in caplog.text
+    assert "2026-12-25" in caplog.text
+    assert "0.047" in caplog.text
+    assert "5" in caplog.text
+    assert logged(db) == []
+
+
+def test_after_the_database_ends_the_connections_the_log_is_created_again(
+    db: psycopg.Connection[tuple[object, ...]], pool: ConnectionPool, tmp_path: Path
+) -> None:
+    store(db, tmp_path, "2026-12-25", ["BSR"])
+    model, _ = answering(prediction=0.02, version=4)
+    with client_for(pool, model) as client:
+        first = client.get("/predictions/BSR")
+        assert first.status_code == 200
+        db.execute(
+            """
+            SELECT pg_terminate_backend(pid)
+            FROM pg_stat_activity
+            WHERE application_name = current_schema()
+            """
+        )
+        db.execute("DROP TABLE prediction_log")
+        again = client.get("/predictions/BSR")
+
+    assert again.status_code == 200
+    assert logged(db) == [("BSR", SESSION, 0.02, 4)]
+
+
+def test_the_version_comes_from_the_same_response_as_the_prediction(
+    db: psycopg.Connection[tuple[object, ...]], pool: ConnectionPool, tmp_path: Path
+) -> None:
+    store(db, tmp_path, "2026-12-25", ["BSR"])
+    calls = {"n": 0}
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        return httpx.Response(
+            200, json={"predictions": [0.01 * calls["n"]], "model_version": calls["n"]}
+        )
+
+    model = httpx.Client(transport=httpx.MockTransport(handle), base_url="http://model")
+    with client_for(pool, model) as client:
+        first = client.get("/predictions/BSR")
+        second = client.get("/predictions/BSR")
+
+    assert first.json()["model_version"] == 1
+    assert first.json()["prediction"] == 0.01
+    assert second.json()["model_version"] == 2
+    assert second.json()["prediction"] == 0.02
+    assert logged(db) == [("BSR", SESSION, 0.01, 1), ("BSR", SESSION, 0.02, 2)]
+
+
+def test_healthz_answers_when_the_pool_cannot_connect(
+    db: psycopg.Connection[tuple[object, ...]], pool: ConnectionPool, tmp_path: Path
+) -> None:
+    store(db, tmp_path, "2026-12-25", ["BSR"])
+    model, seen = answering()
+    with client_for(pool, model) as client:
+        pool.close()
+        response = client.get("/healthz")
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+    assert seen == []

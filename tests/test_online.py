@@ -1,10 +1,7 @@
 import logging
-import os
 import struct
-from collections.abc import Iterator
 from datetime import date
 from pathlib import Path
-from uuid import uuid4
 
 import pandas as pd
 import psycopg
@@ -12,30 +9,6 @@ import pytest
 from psycopg import sql
 
 from stock_prediction import online
-
-START = """\
-docker run --rm -d --name test-postgres -p 127.0.0.1:55432:5432 -e POSTGRES_PASSWORD=test \
-postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
-"""
-
-
-@pytest.fixture
-def db() -> Iterator[psycopg.Connection[tuple[object, ...]]]:
-    if not os.environ.get("PGHOST"):
-        message = f"PostgreSQL is not configured; start one with:\n{START}"
-        if os.environ.get("CI"):
-            pytest.fail(message)
-        pytest.skip(message)
-    connection = psycopg.connect()
-    connection.autocommit = True
-    schema = "t" + uuid4().hex
-    connection.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
-    connection.execute(sql.SQL("SET search_path TO {}").format(sql.Identifier(schema)))
-    try:
-        yield connection
-    finally:
-        connection.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(schema)))
-        connection.close()
 
 
 def write_session(
