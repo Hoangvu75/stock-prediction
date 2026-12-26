@@ -226,6 +226,9 @@ def train(args: argparse.Namespace) -> None:
         logger.error("%s", error)
         raise SystemExit(1) from None
     logger.info("registered %s version %d", MODEL_NAME, version)
+    if args.version_file:
+        # Not on stdout, where MLflow prints links of its own
+        args.version_file.write_text(str(version), encoding="utf-8")
 
 
 def gate(args: argparse.Namespace) -> None:
@@ -350,6 +353,7 @@ def build_parser() -> argparse.ArgumentParser:
     command.add_argument("--features-dir", type=Path, default=Path("data/features"))
     command.add_argument("--model", choices=TUNABLE, default="lightgbm")
     command.add_argument("--params", type=Path, default=Path("params.yaml"))
+    command.add_argument("--version-file", type=Path, help="write the version's number here")
     command.set_defaults(run=train)
 
     command = commands.add_parser("gate", help="check a version before it may become the champion")

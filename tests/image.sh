@@ -6,25 +6,11 @@ set -euo pipefail
 docker run --rm --interactive --network none --read-only --cap-drop ALL \
   --security-opt no-new-privileges \
   --tmpfs /tmp --tmpfs /app/data:uid=10001 --tmpfs /app/mlruns:uid=10001 \
+  --volume "$PWD/tests/fake_prices.py:/tests/fake_prices.py:ro" \
   --env MLFLOW_TRACKING_URI=sqlite:////tmp/mlflow.db --env EXPECTED_COMMIT="$2" \
   --entrypoint bash "$1" -euo pipefail <<'SCRIPT'
 mkdir data/raw
-python - <<'PYTHON'
-from pathlib import Path
-
-import numpy as np
-import pandas as pd
-
-from stock_prediction.universe import Universe
-
-symbols = sorted(Universe.load(Path("config/universe.yaml")).all_symbols())
-days = pd.bdate_range("2024-01-01", "2026-03-31", unit="us")
-moves = np.random.default_rng(0).normal(0, 0.01, (len(symbols), len(days))).clip(-0.05, 0.05)
-prices = pd.MultiIndex.from_product([symbols, days], names=["symbol", "date"]).to_frame(index=False)
-close = 100 * np.exp(moves.cumsum(axis=1)).ravel()
-prices[["open", "high", "low", "close"]] = np.column_stack([close] * 4)
-prices.assign(volume=1000).to_parquet("data/raw/prices_dnse.parquet")
-PYTHON
+python /tests/fake_prices.py
 stock-prediction validate
 stock-prediction features
 stock-prediction train
