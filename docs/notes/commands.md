@@ -576,14 +576,14 @@ Nếu không có bảng log, bạn sẽ không biết đã từng có câu trả
 
 Mở sẵn hai trang: <http://argocd.localhost> và <http://mlflow.localhost/#/models/vn30-return-5d>.
 
-1. Làm sai trước: mở pull request đổi thẳng `prod.yaml` thành `7`, bỏ qua staging, và merge. **Đoán trước**: API có ngừng trả lời không? `champion` là version nào? Sau đó xem:
+1. Làm sai trước, bỏ qua staging. Trong repo `stock-prediction-gitops`, [sửa `prod.yaml`](https://github.com/Hoangvu75/stock-prediction-gitops/edit/main/apps/model/environments/prod.yaml): đổi `version: 5` thành `version: 7`. Bấm **Commit changes**, chọn **Create a new branch for this commit and start a pull request**, rồi merge pull request đó. **Đoán trước**: API có ngừng trả lời không? `champion` là version nào? Sau đó xem:
 
    ```sh
    kubectl -n prod logs job/check-staging
    curl http://vn30-return-5d-prod.localhost/v1/models/vn30-return-5d
    ```
 
-2. Giờ mở pull request thứ hai, đổi `staging.yaml` thành `7`, và merge. Đọc log của `smoke-test`. Không làm gì thêm, chờ vài phút: production đang chạy version nào?
+2. Làm y như vậy với [`staging.yaml`](https://github.com/Hoangvu75/stock-prediction-gitops/edit/main/apps/model/environments/staging.yaml): đổi thành `version: 7`, tạo pull request thứ hai và merge. Đọc log của `smoke-test`. Không làm gì thêm, chờ vài phút: production đang chạy version nào?
 3. Quay về version 5 theo [mục 4](#4-model-mới-tệ-quay-về-bản-cũ).
 
 Đạt khi: `champion` về lại version 5, và trả lời được:
