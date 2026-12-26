@@ -5,6 +5,7 @@ description = "Production-style MLOps system forecasting VN30 stock returns"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "fastapi>=0.168",
     "httpx>=0.29.0",
     "lightgbm>=4.7",
     "mlflow>=3.19",
@@ -17,6 +18,7 @@ dependencies = [
     "scikit-learn>=1.10.0",
     "tenacity>=9.2.1",
     "tzdata>=2026.6",
+    "uvicorn>=0.58",
 ]
 
 [project.scripts]

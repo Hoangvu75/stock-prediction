@@ -31,4 +31,43 @@ assert tags["mlflow.source.git.commit"] == os.environ["EXPECTED_COMMIT"]
 assert tags["git_dirty"] == "false"
 assert len(pd.read_parquet("data/predictions/2026-03-31.parquet")) == 30
 PYTHON
+# Random prices may have failed the gate; serving still needs a passed version
+python - <<'PYTHON'
+import mlflow
+
+mlflow.MlflowClient().set_model_version_tag("vn30-return-5d", "1", "gate", "passed")
+PYTHON
+stock-prediction fetch-model mlflow://vn30-return-5d/1 /tmp/model
+stock-prediction serve --name vn30-return-5d --model-dir /tmp/model --port 8080 &
+python - <<'PYTHON'
+import time
+
+import httpx
+import pandas as pd
+
+url = "http://127.0.0.1:8080/v1/models/vn30-return-5d"
+for _ in range(60):
+    try:
+        if httpx.get(url, timeout=1).status_code == 200:
+            break
+    except httpx.HTTPError:
+        pass
+    time.sleep(0.5)
+else:
+    raise SystemExit("the model server did not answer")
+
+features = pd.read_parquet("data/features/features.parquet")
+expected = pd.read_parquet("data/predictions/2026-03-31.parquet")
+session = features[features["date"] == features["date"].max()]
+rows = expected[["symbol"]].merge(session, on="symbol", how="left")
+skip = {"symbol", "date"}
+instances = [
+    {name: float(value) for name, value in row.items() if name not in skip}
+    for row in rows.to_dict("records")
+]
+answer = httpx.post(url + ":predict", json={"instances": instances}, timeout=30)
+assert answer.status_code == 200, answer.text
+assert answer.json()["predictions"] == expected["prediction"].tolist()
+assert answer.json()["model_version"] == 1
+PYTHON
 SCRIPT

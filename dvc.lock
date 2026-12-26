@@ -20,8 +20,8 @@ stages:
       isexec: true
     - path: src/stock_prediction/cli.py
       hash: md5
-      md5: 8a05367eb24375d12a9fa8a95805fa77
-      size: 20532
+      md5: 98ed469e59e9120342b88966576c7bed
+      size: 21962
       isexec: true
     - path: src/stock_prediction/data
       hash: md5
@@ -40,8 +40,8 @@ stages:
       isexec: true
     - path: uv.lock
       hash: md5
-      md5: 874b9d1f93f2ae732a1f5d8e575d9ab9
-      size: 302209
+      md5: cda7b2a76841ef81965b6f3752da1560
+      size: 302358
       isexec: true
     outs:
     - path: data/validated/prices.parquet
@@ -59,8 +59,8 @@ stages:
       isexec: true
     - path: src/stock_prediction/cli.py
       hash: md5
-      md5: 8a05367eb24375d12a9fa8a95805fa77
-      size: 20532
+      md5: 98ed469e59e9120342b88966576c7bed
+      size: 21962
       isexec: true
     - path: src/stock_prediction/data/calendar.py
       hash: md5
@@ -79,8 +79,8 @@ stages:
       isexec: true
     - path: uv.lock
       hash: md5
-      md5: 874b9d1f93f2ae732a1f5d8e575d9ab9
-      size: 302209
+      md5: cda7b2a76841ef81965b6f3752da1560
+      size: 302358
       isexec: true
     outs:
     - path: data/features/features.parquet
@@ -108,8 +108,8 @@ stages:
       isexec: true
     - path: src/stock_prediction/cli.py
       hash: md5
-      md5: 8a05367eb24375d12a9fa8a95805fa77
-      size: 20532
+      md5: 98ed469e59e9120342b88966576c7bed
+      size: 21962
       isexec: true
     - path: src/stock_prediction/evaluation.py
       hash: md5
@@ -138,8 +138,8 @@ stages:
       isexec: true
     - path: uv.lock
       hash: md5
-      md5: 874b9d1f93f2ae732a1f5d8e575d9ab9
-      size: 302209
+      md5: cda7b2a76841ef81965b6f3752da1560
+      size: 302358
       isexec: true
     params:
       params.yaml:
@@ -188,8 +188,8 @@ stages:
       isexec: true
     - path: src/stock_prediction/cli.py
       hash: md5
-      md5: 8a05367eb24375d12a9fa8a95805fa77
-      size: 20532
+      md5: 98ed469e59e9120342b88966576c7bed
+      size: 21962
       isexec: true
     - path: src/stock_prediction/target.py
       hash: md5
@@ -203,8 +203,8 @@ stages:
       isexec: true
     - path: uv.lock
       hash: md5
-      md5: 874b9d1f93f2ae732a1f5d8e575d9ab9
-      size: 302209
+      md5: cda7b2a76841ef81965b6f3752da1560
+      size: 302358
       isexec: true
     outs:
     - path: backtest.json

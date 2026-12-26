@@ -223,6 +223,21 @@ def test_compare_prints_a_row_per_symbol(
     assert "AAA" in capsys.readouterr().out
 
 
+def test_fetch_model_bad_uri_exits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(
+        "sys.argv", ["prog", "fetch-model", "mlflow://vn30-return-5d", str(tmp_path / "model")]
+    )
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    assert exit_info.value.code == 1
+    assert "mlflow://name/version" in caplog.text
+    assert not (tmp_path / "model" / "registry.json").exists()
+
+
 def test_unknown_source_exits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(SystemExit):
         run_ingest(tmp_path, monkeypatch, "--source", "nope")
