@@ -12,13 +12,13 @@ MLflow chạy trên cluster, nên máy phải bật cluster và đặt biến `M
 |---|---|
 | [1. Đầu ngày](#1-đầu-ngày-mọi-thứ-có-ổn-không) | `git pull` → `dvc pull` → `dvc status` |
 | [2. Có giá mới](#2-có-giá-mới) | `ingest` → `dvc add` → `dvc repro` → `git commit` → `dvc push` |
-| [3. Ra model mới](#3-ra-model-mới) | `train` → `gate` → `promote` → `predict` |
-| [4. Model mới tệ](#4-model-mới-tệ-quay-về-bản-cũ) | `promote --version <bản cũ>` |
+| [3. Ra model mới](#3-ra-model-mới) | `train` → `gate` → sửa `staging.yaml` → sửa `prod.yaml` |
+| [4. Model mới tệ](#4-model-mới-tệ-quay-về-bản-cũ) | revert pull request của `prod.yaml` |
 | [5. Pipeline báo lỗi](#5-pipeline-báo-lỗi) | đọc lỗi → `git restore` → `dvc checkout` |
 | [6. Thử một ý tưởng](#6-thử-một-ý-tưởng) | nhánh mới → sửa → `dvc repro` → `dvc metrics diff` |
 | [7. Model này từ đâu ra?](#7-model-này-từ-đâu-ra) | MLflow → commit → `git switch --detach` → `dvc pull` |
 | [8. Pipeline hằng ngày](#8-pipeline-hằng-ngày) | `argo list` → `argo get` → `argo logs` → `argo submit` |
-| [9. Duyệt model mới mỗi tuần](#9-duyệt-model-mới-mỗi-tuần) | `argo list --prefix weekly` → `argo logs` → `promote` |
+| [9. Duyệt model mới mỗi tuần](#9-duyệt-model-mới-mỗi-tuần) | `argo list --prefix weekly` → `argo logs` → như mục 3 |
 | [10. Hỏi model đang chạy](#10-hỏi-model-đang-chạy) | `curl .../v1/models/vn30-return-5d` |
 | [11. Tra một mã](#11-tra-một-mã-trong-online-store) | `psql store -c "select ..."` |
 | [12. Hỏi API](#12-hỏi-api-và-xem-nó-đã-trả-lời-gì) | `curl http://api.localhost/predictions/BSR` |
@@ -57,21 +57,48 @@ uv run dvc push                                   # đẩy dữ liệu lên R2
 
 ## 3. Ra model mới
 
+**Bước 1. Train và kiểm tra**, trong repo này:
+
 ```sh
-uv run stock-prediction train                     # train LightGBM, in ra số version, ví dụ 4
-uv run stock-prediction gate --version 4          # kiểm tra version đó
-uv run stock-prediction promote --version 4       # cho nó làm champion
-uv run stock-prediction predict                   # dự đoán 5 phiên tới bằng champion
+uv run stock-prediction train                     # train LightGBM, in ra số version, ví dụ 8
+uv run stock-prediction gate --version 8          # kiểm tra version đó
 ```
 
-`train` từ chối chạy khi còn thay đổi chưa commit. `promote` từ chối version chưa qua `gate`.
+`train` từ chối chạy khi còn thay đổi chưa commit.
 
-**Gate đạt thì có promote không?**
+**Bước 2. Lên staging**, trong repo gitops:
+
+```sh
+cd /mnt/d/Workspace/stock-prediction-gitops
+git switch main && git pull
+git switch -c staging-8
+sed -i 's/^version: .*/version: 8/' apps/model/environments/staging.yaml
+git commit -am "model: version 8 to staging"
+git push -u origin HEAD                           # in ra link mở pull request, mở rồi merge
+```
+
+Hoặc làm ngay trên GitHub: mở file đó, bấm hình bút chì, sửa số, rồi chọn **Create a new branch** và mở pull request.
+
+Argo CD tự thấy thay đổi trong khoảng ba phút. Muốn nhanh hơn thì bấm **Refresh** ở `model-staging` trên <http://argocd.localhost>. Rồi đọc kết quả:
+
+```sh
+kubectl -n pipeline logs job/smoke-test           # cần thấy: version 8 passed in staging
+```
+
+**Bước 3. Lên production.** Làm lại bước 2 với `prod.yaml`. Xong thì `champion` tự chuyển sang version 8, tối nay pipeline dùng nó:
+
+```sh
+kubectl -n prod logs job/promote                  # cần thấy: champion: version 5 -> 8
+```
+
+Vì sao phải qua staging, và nó kiểm tra gì: [promotion.md](promotion.md).
+
+**Gate đạt thì có đưa lên không?**
 
 | Bạn vừa làm gì | Quyết định |
 |---|---|
-| Chỉ có thêm giá mới | Promote. `rank_ic` giống hệt hoặc lệch vài phần nghìn là bình thường, vì công thức không đổi |
-| Đổi code, feature hoặc `params.yaml` | Mở MLflow, vào **Experiments** → `training`, tick run mới và run của champion, bấm **Compare**. Promote khi `rank_ic` cao hơn và `mae` không tệ đi rõ rệt |
+| Chỉ có thêm giá mới | Đưa lên. `rank_ic` giống hệt hoặc lệch vài phần nghìn là bình thường, vì công thức không đổi |
+| Đổi code, feature hoặc `params.yaml` | Mở MLflow, vào **Experiments** → `training`, tick run mới và run của champion, bấm **Compare**. Đưa lên khi `rank_ic` cao hơn và `mae` không tệ đi rõ rệt |
 
 **Gate trượt thì dừng lại, đọc dòng `FAIL`:**
 
@@ -85,16 +112,21 @@ uv run stock-prediction predict                   # dự đoán 5 phiên tới b
 
 Từng điều kiểm tra gì và vì sao: [quality-gate.md](quality-gate.md).
 
+**Version không lên được?** Bản cũ vẫn chạy, nên không gấp. Một trong các log này nói lý do:
+
+| Lệnh | Khi nào xem |
+|---|---|
+| `kubectl -n staging logs -l serving.kserve.io/inferenceservice=vn30-return-5d -c storage-initializer` | `model-staging` báo `Degraded`: server không bật lên được, thường vì version chưa qua gate |
+| `kubectl -n pipeline logs job/smoke-test` | Server chạy, nhưng trả lời sai hoặc từ chối feature |
+| `kubectl -n prod logs job/check-staging` | `model-prod` báo `OutOfSync`: version chưa đạt ở staging |
+
+Argo CD tự thử lại trong khoảng nửa tiếng. Quá thời gian đó thì bấm **Sync**.
+
 ## 4. Model mới tệ, quay về bản cũ
 
-```sh
-uv run stock-prediction promote --version 3       # số version của bản cũ
-uv run stock-prediction predict
-```
+Trên GitHub, mở pull request đã đưa version mới lên `prod.yaml`, bấm **Revert**, rồi merge pull request vừa được tạo ra.
 
-Không cần train lại. Lệnh in ra `champion: version 4 -> 3`, vài giây là xong. Hãy rollback trước, tìm nguyên nhân sau.
-
-Bản cũ không có tag `gate: passed`, ví dụ được train từ trước khi có gate, thì thêm `--skip-gate`. Chỉ dùng cờ này để rollback, không dùng để đưa model mới lên.
+Không cần train lại, cũng không cần qua staging lại. `kubectl -n prod logs job/promote` in ra `champion: version 8 -> 5` sau khoảng nửa phút kể từ lúc Argo CD thấy thay đổi. Hãy rollback trước, tìm nguyên nhân sau.
 
 ## 5. Pipeline báo lỗi
 
@@ -178,7 +210,7 @@ uv run dvc checkout
 
 ## 8. Pipeline hằng ngày
 
-19:00 các ngày giao dịch, cluster tự tải giá, kiểm tra, tính feature và dự đoán bằng `champion`. Vì vậy `promote` hôm nay thì tối nay pipeline dùng version đó. Từng bước làm gì và vì sao: [daily-pipeline.md](daily-pipeline.md).
+19:00 các ngày giao dịch, cluster tự tải giá, kiểm tra, tính feature và dự đoán bằng `champion`. Vì vậy đưa version mới lên production hôm nay thì tối nay pipeline dùng version đó. Từng bước làm gì và vì sao: [daily-pipeline.md](daily-pipeline.md).
 
 **Tối qua chạy thế nào?**
 
@@ -220,17 +252,18 @@ Vì sao không dùng `champion` hôm nay: [chạy bù](daily-pipeline.md#chạy-
 
 ## 9. Duyệt model mới mỗi tuần
 
-9:00 sáng thứ Bảy, cluster tải giá, cất dữ liệu lại, train và chạy gate. Nó dừng ở đó: `champion` chưa đổi cho đến khi bạn `promote`. Từng bước làm gì và vì sao: [weekly-pipeline.md](weekly-pipeline.md).
+9:00 sáng thứ Bảy, cluster tải giá, cất dữ liệu lại, train và chạy gate. Nó dừng ở đó: không có gì đổi cho đến khi bạn đưa version đó lên. Từng bước làm gì và vì sao: [weekly-pipeline.md](weekly-pipeline.md).
 
 ```sh
 argo -n pipeline list --prefix weekly             # chạy chưa, xanh hay đỏ?
 argo -n pipeline logs <tên> | grep gate-          # số version và bảng PASS / FAIL
-uv run stock-prediction promote --version 5       # đồng ý thì cho nó làm champion
 ```
+
+Đồng ý thì đưa lên bằng bước 2 và 3 của [mục 3](#3-ra-model-mới).
 
 | Bạn thấy | Làm gì |
 |---|---|
-| Xanh hết | Như [mục 3](#3-ra-model-mới): chỉ có thêm giá mới thì promote. Tối thứ Hai pipeline hằng ngày dùng nó |
+| Xanh hết | Như [mục 3](#3-ra-model-mới): chỉ có thêm giá mới thì đưa lên. Tối thứ Hai pipeline hằng ngày dùng nó |
 | `gate` đỏ | Không gấp, `champion` cũ vẫn chạy. Tra dòng `FAIL` ở [mục 3](#3-ra-model-mới) |
 | `snapshot` đỏ | `Permission denied (publickey)`: deploy key trên GitHub bị xóa hoặc sai. `Access Denied`: token R2 của pipeline thiếu bucket `stock-prediction-dvc` |
 | Bước khác đỏ | Như bảng ở [mục 8](#8-pipeline-hằng-ngày). Bước `prepare` gồm cả `validate` |
@@ -258,7 +291,7 @@ kubectl -n prod get pod                                                 # server
 | `422` kèm `missing ...` hoặc `unknown ...` | Lượt gọi thiếu hoặc thừa feature. Lỗi ở người gọi, không phải ở model |
 | Có một pod `Init:Error` hoặc `Init:CrashLoopBackOff`, Argo CD báo `Degraded` | Version mới không lấy về được, bản cũ vẫn phục vụ. Xem lý do: `kubectl -n prod logs <pod> -c storage-initializer` |
 
-Đổi version: sửa số trong `apps/serving/model.yaml` của repo gitops rồi merge. Rollback là `git revert`.
+Bản ở staging có địa chỉ `http://vn30-return-5d-staging.localhost`. Đổi version: [mục 3](#3-ra-model-mới). Quay về bản cũ: [mục 4](#4-model-mới-tệ-quay-về-bản-cũ).
 
 ## 11. Tra một mã trong online store
 
@@ -305,7 +338,7 @@ Cột `answered_at` là giờ UTC, cộng 7 tiếng thì ra giờ Việt Nam. Ho
 
 ## Tự thực hành
 
-Bắt đầu khi `git status` báo sạch. Đọc đề, tự gõ lệnh từ trí nhớ, bí mới mở đáp án. Bài 1 và 2 nên làm mỗi ngày có giao dịch; bài 3 đến 10 mỗi tuần một lần.
+Bắt đầu khi `git status` báo sạch. Đọc đề, tự gõ lệnh từ trí nhớ, bí mới mở đáp án. Bài 1 và 2 nên làm mỗi ngày có giao dịch; bài 3 đến 13 mỗi tuần một lần.
 
 **Bài 1. Một ngày bình thường.** Kiểm tra đầu ngày, lấy giá mới và lưu lại đầy đủ.
 Đạt khi: `git status` sạch và `dvc status -c` báo `in sync`.
@@ -316,12 +349,12 @@ Mục 1 rồi mục 2.
 
 </details>
 
-**Bài 2. Lên model mới rồi rollback.** Train, đưa version mới qua gate, cho nó làm champion, dự đoán, rồi quay về champion cũ.
-Đạt khi: trên MLflow, nhãn `@champion` nằm lại ở version cũ.
+**Bài 2. Ra một ứng viên.** Train, đưa version mới qua gate, rồi so nó với champion trên MLflow.
+Đạt khi: nói được có nên đưa nó lên không, và vì sao. Chưa cần đưa lên thật, việc đó ở bài 13.
 
 <details><summary>Đáp án</summary>
 
-Mục 3 rồi mục 4.
+Mục 3, bước 1 và bảng "Gate đạt thì có đưa lên không?".
 
 </details>
 
@@ -378,8 +411,8 @@ p = 'data/features/target.parquet'
 d = pd.read_parquet(p); d.loc[d.date >= '2026-01-01', 'target'] *= 100; d.to_parquet(p)"
 ```
 
-Train trên dữ liệu đó, đưa qua gate, rồi thử `promote`. So `rank_ic` của version này với champion trên MLflow. Xong thì khôi phục dữ liệu.
-Đạt khi: `promote` bị từ chối, champion không đổi, và `dvc status` báo `up to date`.
+Train trên dữ liệu đó, đưa qua gate, rồi chạy đúng lệnh mà Argo CD chạy trước khi đổi production: `uv run stock-prediction check-staging --version <số>`. So `rank_ic` của version này với champion trên MLflow. Xong thì khôi phục dữ liệu.
+Đạt khi: `check-staging` từ chối, và `dvc status` báo `up to date`.
 
 <details><summary>Đáp án</summary>
 
@@ -539,15 +572,49 @@ Nếu không có bảng log, bạn sẽ không biết đã từng có câu trả
 
 </details>
 
+**Bài 13. Đưa một model lên production rồi quay về.** Version 7 học đúng dữ liệu của version 5 (bài 8), nên hai bản đoán giống hệt nhau. Đổi qua đổi lại không làm sai dự đoán nào.
+
+Mở sẵn hai trang: <http://argocd.localhost> và <http://mlflow.localhost/#/models/vn30-return-5d>.
+
+1. Làm sai trước: mở pull request đổi thẳng `prod.yaml` thành `7`, bỏ qua staging, và merge. **Đoán trước**: API có ngừng trả lời không? `champion` là version nào? Sau đó xem:
+
+   ```sh
+   kubectl -n prod logs job/check-staging
+   curl http://vn30-return-5d-prod.localhost/v1/models/vn30-return-5d
+   ```
+
+2. Giờ mở pull request thứ hai, đổi `staging.yaml` thành `7`, và merge. Đọc log của `smoke-test`. Không làm gì thêm, chờ vài phút: production đang chạy version nào?
+3. Quay về version 5 theo [mục 4](#4-model-mới-tệ-quay-về-bản-cũ).
+
+Đạt khi: `champion` về lại version 5, và trả lời được:
+
+- a. Version 7 đã qua gate. Vì sao vẫn bị chặn ở lần đầu?
+- b. Vì sao `champion` chỉ chuyển sau khi production đã chạy version mới, chứ không chuyển trước?
+- c. Vì sao quay về version 5 thì không phải kiểm tra lại?
+
+<details><summary>Đáp án</summary>
+
+Ở bước 1, API vẫn trả lời bình thường bằng version 5, và `champion` vẫn là 5. `check-staging` chạy trước khi có gì thay đổi, nên khi nó dừng thì chưa có gì bị đụng tới. Ở bước 2, production tự lên version 7: Argo CD vẫn đang thử lại, và lần này `check-staging` cho qua.
+
+- a. Gate chấm file model, chưa ai thử **chạy** nó. Log ghi `has not passed in staging (verdict: not checked)`.
+- b. Nếu chuyển trước mà server mới không bật lên được, tối nay pipeline đoán bằng version 7 trong khi API vẫn trả lời bằng version 5. Cùng một mã, hai con số, không có lỗi nào báo.
+- c. Tag `gate` và `staging` của version 5 vẫn còn trên MLflow. Model không thay đổi theo thời gian, nên kết quả cũ vẫn đúng.
+
+Nếu để bước 1 quá 15 phút, Grafana hiện cảnh báo `ApplicationNotAsInGit`: production đang khác với Git. Quá nửa tiếng thì Argo CD thôi thử lại, khi đó sau bước 2 hãy bấm **Sync** ở `model-prod`.
+
+</details>
+
 ## Thông báo hay gặp
 
 | Thông báo | Nghĩa là gì | Cách xử lý |
 |---|---|---|
 | `stock-prediction: command not found` | Thiếu `uv run` | Thêm `uv run` ở đầu |
 | `the code has uncommitted changes...` | `train` từ chối vì code chưa commit | `git status`, rồi commit hoặc `git restore` |
-| `version N has not passed the gate` | `promote` từ chối vì version chưa kiểm tra hoặc đã trượt | Chạy `gate --version N` và đọc dòng `FAIL` |
+| `version N has not passed the gate` | Version chưa kiểm tra hoặc đã trượt, nên không được lên production | Chạy `gate --version N` và đọc dòng `FAIL` |
+| `version N has not passed in staging` | Version chưa chạy đúng ở staging. Trong ngoặc là lý do: `not checked`, `checking` hoặc `failed` | [Mục 3](#3-ra-model-mới), bước 2 |
+| `production follows Git: ...` | Bạn vừa gõ `promote` bằng tay | [Mục 3](#3-ra-model-mới), bước 3 |
 | `Retrying (Retry(total=...` lặp lại mãi | Không gọi được MLflow server | `Ctrl+C`, bật Docker rồi chạy `./bootstrap/up.sh` trong repo gitops |
-| `Registered model alias champion not found` | Server chưa có champion | `train`, `gate` rồi `promote` |
+| `Registered model alias champion not found` | Chưa version nào lên production | Mở `model-prod` trên Argo CD xem nó dừng ở đâu |
 | `didn't change, skipping` | Đầu vào không đổi nên DVC bỏ qua bước đó | Không cần làm gì |
 | `DNSE_API_KEY and DNSE_API_SECRET must be set...` | Không tìm thấy key DNSE | Kiểm tra `~/.config/stock-prediction/dnse.env` |
 | `Unable to locate credentials` | DVC chưa có key của R2 | Xem phần R2 trong [dvc.md](dvc.md) |

@@ -54,13 +54,13 @@ Server chỉ biết đầu vào có **đúng tên và đúng kiểu** hay không
 
 ## Từ số version đến một model đang chạy
 
-Trong repo gitops, file `apps/serving/model.yaml` có một dòng:
+Trong repo gitops, file `apps/model/environments/prod.yaml` có một dòng:
 
 ```yaml
-storageUri: "mlflow://vn30-return-5d/5"
+version: 5
 ```
 
-KServe đọc dòng đó và làm phần còn lại:
+KServe nhận số đó và làm phần còn lại:
 
 1. Lấy version 5 từ MLflow. Nếu version chưa qua gate thì dừng ở đây.
 2. Khởi động server với model đó.
@@ -71,7 +71,7 @@ KServe đọc dòng đó và làm phần còn lại:
 - Đổi sang version tốt: không lượt gọi nào bị lỗi.
 - Chọn nhầm version không qua gate: bản cũ vẫn phục vụ bình thường, bản mới không bao giờ được dùng.
 
-Hiện tại `promote` và file này **chưa liên quan đến nhau**: pipeline hằng ngày dùng `champion` trên MLflow, còn server dùng version trong Git. Phần 4 sẽ gộp lại, để Git là nơi duy nhất quyết định.
+Trước khi đến đây, version phải chạy đúng ở staging. Và khi nó đã chạy ở production thì `champion` trên MLflow mới chuyển theo: [promotion.md](promotion.md).
 
 ## Ai gọi server này
 

@@ -1,6 +1,6 @@
 # Stock Prediction MLOps: kế hoạch
 
-Cập nhật: 2026-12-26. Trạng thái: **đang ở Phase 4, phần 4 trên 6**. Xem [bảng tiến độ](#đang-ở-đâu).
+Cập nhật: 2026-12-26. Trạng thái: **đang ở Phase 4, phần 5 trên 6**. Xem [bảng tiến độ](#đang-ở-đâu).
 
 ## 1. Mục tiêu
 
@@ -165,7 +165,7 @@ Mỗi phase chỉ xong khi đạt hết điều kiện ở mục "Xong khi".
 | 1. ML chạy ở local | Từ giá thô đến dự đoán, bằng lệnh gõ tay | ✅ 2026-12-24 |
 | 2. Platform bằng GitOps | Cluster có sẵn MLflow, Vault, backup, monitoring | ✅ 2026-12-25 |
 | 3. Pipeline trong cluster | Các lệnh của Phase 1 tự chạy theo lịch | ✅ 2026-12-26 |
-| **4. Serving** | **API trả dự đoán, đổi model bằng pull request** | **Xong 3 trên 6 phần** |
+| **4. Serving** | **API trả dự đoán, đổi model bằng pull request** | **Xong 4 trên 6 phần** |
 | 5. Giám sát và train lại | Biết khi nào model xuống phong độ | |
 | 6. Hardening | Image có chữ ký, quyền tối thiểu, load test | |
 | 7. Feast (mở rộng) | Feature store | |
@@ -288,7 +288,7 @@ Ghi chú: [chạy bù](notes/daily-pipeline.md#chạy-bù-backfill).
 | 1. Model server | Model chạy thành một service: gửi 18 feature vào, nhận dự đoán. KServe quản lý | ✅ |
 | 2. Kho feature online | Pipeline hằng ngày chép thêm feature và dự đoán vào PostgreSQL, để tra một mã trong vài mili giây | ✅ |
 | 3. API | FastAPI: nhận mã cổ phiếu, lấy feature, gọi model server, ghi lại từng lần dự đoán | ✅ |
-| 4. Promote bằng Git | Hai môi trường `staging` và `prod`. Version đang chạy nằm trong Git, `champion` trên MLflow đi theo nó | |
+| 4. Promote bằng Git | Hai môi trường `staging` và `prod`. Version đang chạy nằm trong Git, `champion` trên MLflow đi theo nó | ✅ |
 | 5. Canary | Model mới nhận 10% lượt gọi trước. So độ trễ và lỗi của hai bản, rồi lên 100% hoặc quay lại | |
 | 6. Pipeline mở pull request | Model qua gate thì pipeline hằng tuần tự mở PR. Việc của bạn chỉ còn đọc và merge | |
 
@@ -317,6 +317,16 @@ Ghi chú: [notes/online-store.md](notes/online-store.md).
 - Tài khoản database của API đọc được mọi bảng nhưng chỉ ghi được vào bảng log.
 
 Ghi chú: [notes/prediction-api.md](notes/prediction-api.md).
+
+**Phần 4, promote bằng Git.**
+
+- Mỗi môi trường là một dòng `version` trong repo gitops. Đưa lên hay quay về đều là một pull request.
+- Ở staging, `smoke-test` hỏi server về cả 30 mã và so với kết quả khi chạy model trực tiếp. Phải trùng tuyệt đối.
+- Trước khi đổi production, `check-staging` đòi version đã đạt cả gate lẫn staging. Chưa đạt thì production không đổi gì.
+- `champion` chỉ chuyển sau khi production đã trả lời bằng version mới, nên pipeline và API luôn dùng cùng một model.
+- Kết quả của staging gắn với version, không gắn với image. Đổi image thì staging kiểm tra lại, nhưng rollback không phải chờ.
+
+Ghi chú: [notes/promotion.md](notes/promotion.md).
 
 **Lưu ý cho phần 5**, từ lần thử KServe 0.21.0 với Cilium (model giả, canary 10% nhận 21/300 request, promote không restart pod canary):
 
@@ -425,3 +435,4 @@ Ghi chú: [notes/prediction-api.md](notes/prediction-api.md).
 - 2026-12-26: Phase 4, phần 1. Version 5 chạy thành service bằng KServe, mỗi lượt gọi khoảng 6 ms, dự đoán trùng tuyệt đối với `predict`. Đổi version trong lúc gọi liên tục: 243/243 lượt thành công. Chọn nhầm version không qua gate: bản cũ vẫn trả lời 221/221 lượt. Cách đặt tên predictor theo version như dự định ban đầu lại làm sập service, chỉ lộ ra khi thử. Cursor viết phần lớn code, Claude review và thử.
 - 2026-12-26: Phase 4, phần 2. Đọc một dòng BSR từ R2 mất khoảng 1,4 giây, từ PostgreSQL khoảng 0,3 mili giây. Thử trên cluster riêng: xóa hẳn database giữa lúc pipeline chạy, dựng lại thì nó tự nạp đủ sau khoảng một phút; 150 dòng khớp tuyệt đối với file trên R2. Một phiên cũ bị hỏng ban đầu chặn luôn phiên hôm nay, nên đổi thứ tự: phiên hôm nay chép trước.
 - 2026-12-26: Phase 4, phần 3. API trả lời trong khoảng 12 mili giây, cả 30 mã trùng tuyệt đối với model gọi trực tiếp. Thử trên cluster riêng: xóa hẳn database lúc API đang chạy, dựng lại thì API tự nối lại và tự tạo lại bảng log, không cần khởi động lại.
+- 2026-12-26: Phase 4, phần 4. Thử trên cluster riêng, gọi liên tục trong lúc đổi: đưa version mới lên 899/899 lượt được trả lời, rollback mất 28 giây và 676/676 lượt được trả lời. Version bỏ qua staging bị chặn; khi staging đạt, production tự đi tiếp. Đổi tên một feature thì `smoke-test` trượt và ghi đúng tên feature. Một test do Cursor viết lặp vô hạn vì đồng hồ giả không chạy, phát hiện khi review.

@@ -11,7 +11,7 @@
 | `train` | `train` | Ra một version mới trên MLflow |
 | `gate` | `gate` | Kiểm tra version đó |
 
-Không có bước `promote`. Pipeline chỉ đưa ra **ứng viên**. Cho nó làm `champion` hay không là việc của bạn.
+Pipeline chỉ đưa ra **ứng viên**. [Đưa nó lên production](promotion.md) hay không là việc của bạn.
 
 ## Vì sao phải train lại, khi điểm không tăng?
 

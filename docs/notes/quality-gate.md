@@ -54,6 +54,6 @@ Model đang dùng qua đủ bảy điều, nhưng [đã không đoán được g
 
 Lệnh `stock-prediction gate --version N` in ra từng dòng `PASS` hoặc `FAIL`, và thoát với mã lỗi 1 nếu trượt để pipeline tự dừng. Kết quả được gắn lên version trong MLflow bằng tag `gate`. Version trượt có thêm tag `gate_failed`, ghi tên các điều bị trượt.
 
-`promote` đọc tag đó và từ chối mọi version chưa đạt. Khi rollback về một bản không có tag `passed`, thêm `--skip-gate`.
+Version chưa đạt thì không lên được staging lẫn production. Đạt rồi thì còn một lần kiểm tra nữa, trên server thật: [promotion.md](promotion.md).
 
 Code: [gate.py](../../src/stock_prediction/gate.py).

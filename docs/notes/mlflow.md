@@ -111,7 +111,7 @@ train ──> version 2 <── alias champion <── predict
 |---|---|
 | `uv run stock-prediction train` | Chấm điểm bằng walk-forward trên 2022–2025, sau đó train trên **mọi** dữ liệu đã có đáp án, đăng ký thành version mới ([vì sao](evaluation.md#chấm-công-thức-nhưng-dùng-model-đã-học-hết)). Mặc định là LightGBM; thêm `--model ridge` để train Ridge |
 | `uv run stock-prediction gate --version 1` | Kiểm tra version 1 và gắn kết quả lên nó bằng tag `gate` ([quality-gate.md](quality-gate.md)) |
-| `uv run stock-prediction promote --version 1` | Chuyển alias `champion` sang version 1. Từ chối version chưa qua gate, trừ khi thêm `--skip-gate` |
+| `uv run stock-prediction promote --version 1 --unserved` | Chuyển alias `champion` sang version 1. Từ chối version chưa qua gate, trừ khi thêm `--skip-gate`. Trên cluster không gõ tay lệnh này: [Argo CD chạy nó](promotion.md) |
 | `uv run stock-prediction predict` | Dự đoán 5 phiên tới cho rổ VN30 bằng champion, ghi vào `data/predictions/` |
 
 Code: [registry.py](../../src/stock_prediction/registry.py). Có ba điểm đáng chú ý:
@@ -122,12 +122,14 @@ Code: [registry.py](../../src/stock_prediction/registry.py). Có ba điểm đá
 
 ## Tự thực hành
 
+Bài này chạy trên MLflow trong thư mục project, không phải trên cluster, để không đụng tới `champion` thật: chạy `unset MLFLOW_TRACKING_URI` trước, xong thì mở terminal mới.
+
 Tạo hai version. Mỗi lệnh in ra số version vừa tạo; dưới đây giả sử là 1 và 2:
 
 ```sh
 uv run stock-prediction train --model ridge
 uv run stock-prediction train --model lightgbm
-uv run stock-prediction promote --version 1 --skip-gate
+uv run stock-prediction promote --version 1 --skip-gate --unserved
 uv run stock-prediction predict
 ```
 
@@ -137,9 +139,9 @@ Chuyển sang version 2 rồi rollback:
 
 ```sh
 uv run stock-prediction gate --version 2
-uv run stock-prediction promote --version 2
+uv run stock-prediction promote --version 2 --unserved
 uv run stock-prediction predict
-uv run stock-prediction promote --version 1 --skip-gate
+uv run stock-prediction promote --version 1 --skip-gate --unserved
 ```
 
 Khi server đang chạy, mở <http://localhost:5000/#/models/vn30-return-5d> để thấy nhãn `@champion` đang nằm ở version nào.
@@ -165,7 +167,7 @@ git restore src/stock_prediction/models.py
 
 </details>
 
-**Ở production thì khác một chút.** Ở đây bạn tự gõ `promote`. Từ Phase 4, version đang chạy được ghi trong repo GitOps và đổi bằng pull request; alias chỉ phản ánh lại điều đó.
+**Ở production thì khác một chút.** Ở đây bạn tự gõ `promote`. Trên cluster, version đang chạy được ghi trong repo gitops và đổi bằng pull request; alias tự đi theo ([promotion.md](promotion.md)).
 
 # Phần 3: MLflow server dùng chung
 
@@ -219,8 +221,6 @@ env -u MLFLOW_TRACKING_URI MLFLOW_SERVER_ENABLE_JOB_EXECUTION=false uv run mlflo
 uv run stock-prediction train --model ridge
 uv run stock-prediction train --model lightgbm
 uv run stock-prediction gate --version 2
-uv run stock-prediction promote --version 2
-uv run stock-prediction predict
 ```
 
 Mở <http://mlflow.localhost/#/models/vn30-return-5d>. Rồi mở bucket `stock-prediction-mlflow` trên trang Cloudflare và tìm file `model.lgb`. Điểm `rank_ic` của model có nằm trong bucket không?
