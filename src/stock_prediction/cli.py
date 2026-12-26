@@ -4,7 +4,7 @@ import argparse
 import json
 import logging
 from collections.abc import Callable, Mapping
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time
 from itertools import takewhile
 from pathlib import Path
 
@@ -14,6 +14,7 @@ import yaml
 
 from stock_prediction.backtest import backtest as trade
 from stock_prediction.backtest import summarise, yearly
+from stock_prediction.data.calendar import trading_sessions
 from stock_prediction.data.compare import compare_sources
 from stock_prediction.data.dnse_auth import DnseAuth, MissingCredentialsError
 from stock_prediction.data.ingest import fetch_all, write_atomically
@@ -48,6 +49,8 @@ SOURCES: dict[str, Callable[[httpx.Client], PriceSource]] = {
     "dnse": lambda client: DnseSource(client, DnseAuth.load()),
     "yahoo": YahooSource,
 }
+# When the daily pipeline predicts
+PREDICTION_TIME = time(19, tzinfo=VN_TZ)
 # A source that needs more repairs than this is broken and should not be patched silently.
 MAX_REPAIRED_SHARE = 0.005
 
@@ -264,13 +267,13 @@ def promote(args: argparse.Namespace) -> None:
 
 
 def predict(args: argparse.Namespace) -> None:
-    from stock_prediction.registry import predict_with_champion
+    from stock_prediction.registry import champion, predict_with
 
     features = pd.read_parquet(args.features_dir / "features.parquet")
     session = features["date"].max()
     members = Universe.load(args.universe).members(session.date())
     latest = features[(features["date"] == session) & features["symbol"].isin(members)]
-    predictions = predict_with_champion(latest).sort_values("prediction", ascending=False)
+    predictions = predict_with(champion(), latest).sort_values("prediction", ascending=False)
     write_atomically(predictions, args.output_dir / f"{session.date()}.parquet")
     logger.info(
         "predicted 5-session returns after %s:\n%s",
@@ -279,6 +282,53 @@ def predict(args: argparse.Namespace) -> None:
             index=False, formatters={"prediction": "{:+.2%}".format}
         ),
     )
+
+
+def backfill(args: argparse.Namespace) -> None:
+    """Predict the sessions that the daily pipeline missed, as it would have done then.
+
+    One download and one table of features are enough for all of them, because the features of a
+    session use nothing that came later. The model needs more care: see champion_at.
+    """
+    from stock_prediction.registry import NoChampionError, champion_at, predict_with
+
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    published = {
+        date.fromisoformat(line[:10])
+        for line in args.published.read_text(encoding="utf-8").splitlines()
+    }
+    prices = pd.read_parquet(args.prices)
+    features = pd.read_parquet(args.features_dir / "features.parquet")
+    # Not before the first one, when there was no pipeline, and not today, which is its own task
+    today = datetime.now(VN_TZ).date()
+    missing = [
+        session
+        for session in trading_sessions(prices)
+        if published and min(published) < session.date() < today and session.date() not in published
+    ]
+    logger.info(
+        "%d sessions to predict: %s",
+        len(missing),
+        ", ".join(str(session.date()) for session in missing) or "none",
+    )
+    universe = Universe.load(args.universe)
+    for session in missing:
+        try:
+            version = champion_at(datetime.combine(session, PREDICTION_TIME))
+        except NoChampionError as error:
+            logger.error("%s", error)
+            raise SystemExit(1) from None
+        members = universe.members(session.date())
+        rows = features[(features["date"] == session) & features["symbol"].isin(members)]
+        predictions = predict_with(version, rows).sort_values("prediction", ascending=False)
+        folder = args.output_dir / str(session.date())
+        # What the daily pipeline keeps: all that the model could know, and what it said
+        write_atomically(prices[prices["date"] <= session], folder / "prices.parquet")
+        write_atomically(features[features["date"] <= session], folder / "features.parquet")
+        write_atomically(predictions, folder / "predictions.parquet")
+        logger.info("%s: %d symbols, version %d", session.date(), len(predictions), version)
+        if without := sorted(set(members) - set(predictions["symbol"])):
+            logger.warning("%s: no prediction for %s", session.date(), ", ".join(without))
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -375,6 +425,18 @@ def build_parser() -> argparse.ArgumentParser:
     command.add_argument("--universe", type=Path, default=Path("config/universe.yaml"))
     command.add_argument("--output-dir", type=Path, default=Path("data/predictions"))
     command.set_defaults(run=predict)
+
+    command = commands.add_parser(
+        "backfill", help="predict the sessions of the past that have no predictions"
+    )
+    command.add_argument(
+        "--published", type=Path, required=True, help="file with the sessions that have, one a line"
+    )
+    command.add_argument("--prices", type=Path, default=Path("data/validated/prices.parquet"))
+    command.add_argument("--features-dir", type=Path, default=Path("data/features"))
+    command.add_argument("--universe", type=Path, default=Path("config/universe.yaml"))
+    command.add_argument("--output-dir", type=Path, default=Path("data/backfill"))
+    command.set_defaults(run=backfill)
     return parser
 
 
