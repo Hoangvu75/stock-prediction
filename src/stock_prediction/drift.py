@@ -7,12 +7,14 @@ features.py both sides would then be wrong in the same way and agree.
 import logging
 from dataclasses import dataclass
 from datetime import date
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pandas as pd
 from psycopg import Connection
 
+from stock_prediction.data.ingest import write_atomically
 from stock_prediction.online import LOCK, MaterializeError, open_source, session_features
 
 logger = logging.getLogger(__name__)
@@ -143,7 +145,28 @@ def as_table(compared: pd.DataFrame) -> str:
     return shown.to_string(index=False, float_format=lambda value: f"{value:.3f}")
 
 
-def check(source: str, connection: Connection[Any]) -> None:
+def export_session(
+    folder: Path,
+    session: date,
+    version: int,
+    features: pd.DataFrame,
+    compared: pd.DataFrame,
+    reference: pd.DataFrame,
+) -> None:
+    """Write what a drawing of this session needs. The reference of a version is written once."""
+    names = [str(name) for name in compared["feature"]]
+    session_dir = folder / session.isoformat()
+    write_atomically(features.loc[:, ["symbol", *names]], session_dir / "session.parquet")
+    write_atomically(
+        compared.assign(model_version=version),
+        session_dir / "compared.parquet",
+    )
+    stored = folder / "references" / f"{version}.parquet"
+    if not stored.exists():
+        write_atomically(reference.loc[:, ["symbol", "date", *names]], stored)
+
+
+def check(source: str, connection: Connection[Any], export: Path | None = None) -> None:
     """Compare each new session, and always the newest, with what its version learned from."""
     from stock_prediction.registry import NoReferenceError, learned_from
 
@@ -159,10 +182,12 @@ def check(source: str, connection: Connection[Any]) -> None:
     todo = sorted(pair for pair in pairs if pair not in checked or pair[0] == newest)
     filesystem, root = open_source(source)
     references: dict[int, Normal] = {}
+    frames: dict[int, pd.DataFrame] = {}
     for session, version in todo:
         try:
             if version not in references:
-                references[version] = Normal.of(learned_from(version))
+                frames[version] = learned_from(version)
+                references[version] = Normal.of(frames[version])
             features = session_features(filesystem, root, session)
             compared = references[version].compare(features)
         except (MaterializeError, NoReferenceError, DriftError) as error:
@@ -173,6 +198,8 @@ def check(source: str, connection: Connection[Any]) -> None:
             continue
         _store(connection, session, version, compared)
         report(session, version, compared)
+        if export is not None:
+            export_session(export, session, version, features, compared, frames[version])
 
 
 def report(session: date, version: int, compared: pd.DataFrame) -> None:

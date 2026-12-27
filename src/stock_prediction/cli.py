@@ -550,21 +550,24 @@ def check_answers(args: argparse.Namespace) -> None:
 def check_drift(args: argparse.Namespace) -> None:
     import psycopg
 
-    from stock_prediction.drift import DriftError, Normal, as_table, check, report
+    from stock_prediction.drift import DriftError, Normal, as_table, check, export_session, report
     from stock_prediction.online import MaterializeError
     from stock_prediction.registry import NoReferenceError, champion, learned_from
 
     try:
         if args.source:
             with psycopg.connect(autocommit=True) as connection:
-                check(args.source, connection)
+                check(args.source, connection, args.export)
             return
         version = champion()
         session = _latest(args)
-        compared = Normal.of(learned_from(version)).compare(session)
+        reference = learned_from(version)
+        compared = Normal.of(reference).compare(session)
         day = pd.Timestamp(session["date"].max()).date()
         report(day, version, compared)
         logger.info("farthest from usual first:\n%s", as_table(compared))
+        if args.export:
+            export_session(args.export, day, version, session, compared, reference)
     except (MaterializeError, NoReferenceError, DriftError) as error:
         logger.error("%s", error)
         raise SystemExit(1) from None
@@ -768,6 +771,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="compare the latest session here with the champion, and only print",
     )
     command.add_argument("--universe", type=Path, default=Path("config/universe.yaml"))
+    command.add_argument(
+        "--export", type=Path, help="write the compared features of each session here"
+    )
     command.set_defaults(run=check_drift)
     return parser
 
