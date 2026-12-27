@@ -10,8 +10,9 @@
 | `snapshot` | `git commit`, `dvc push`, `git push` | Cất đúng bộ dữ liệu này lại |
 | `train` | `train` | Ra một version mới trên MLflow |
 | `gate` | `gate` | Kiểm tra version đó |
+| `propose` | sửa `staging.yaml` và `prod.yaml`, mở pull request | Mở pull request, viết sẵn phần so sánh với `champion` |
 
-Pipeline chỉ đưa ra **ứng viên**. [Đưa nó lên production](promotion.md) hay không là việc của bạn.
+Pipeline chỉ **đề xuất**. Merge hay đóng pull request đó là việc của bạn, và nó không tự merge được.
 
 ## Vì sao phải train lại, khi điểm không tăng?
 
@@ -55,14 +56,60 @@ Pipeline hằng ngày cũng cất dữ liệu, nhưng cho mục đích khác:
 | Cất ở đâu | Bucket `stock-prediction-daily`, mỗi phiên một thư mục | Bucket `stock-prediction-dvc`, tìm theo hash |
 | Tìm bằng | Ngày | Commit hoặc tag |
 
+## Đọc pull request
+
+Pull request nằm ở [repo gitops](https://github.com/Hoangvu75/stock-prediction-gitops/pulls), do `hoangvu75-model-pipeline` mở. Nội dung của nó trả lời bốn câu hỏi, theo thứ tự nên đọc:
+
+**1. Is it better? Model mới có tốt hơn không?** Thường câu trả lời là "không biết", và như vậy là bình thường. Nó so `rank_ic` của hai bản. Lệch dưới 0,005 là [phần nhiễu ở trên](#vì-sao-điểm-vẫn-nhúc-nhích-một-chút), cao hơn hay thấp hơn đều không nói lên gì.
+
+**2. Do they agree? Hai model có nghĩ giống nhau không?** Cho cả hai xếp hạng 30 mã của phiên mới nhất, rồi đo xem hai bảng xếp hạng giống nhau bao nhiêu. Ví dụ với 4 mã:
+
+| | Hạng 1 | Hạng 2 | Hạng 3 | Hạng 4 | Mức giống |
+|---|---|---|---|---|---|
+| `champion` | BSR | TCX | GVR | FPT | |
+| Model mới, trường hợp A | BSR | TCX | FPT | GVR | 0,8: gần giống |
+| Model mới, trường hợp B | FPT | GVR | TCX | BSR | -1: ngược hoàn toàn |
+
+1 là cùng một thứ tự, 0 là không liên quan. Bao nhiêu là bình thường? Lấy 59 cặp model trong quá khứ, bản sau học thêm đúng một tuần:
+
+| Mức giống | Có hay gặp không | Nghĩa là |
+|---|---|---|
+| Từ 0,9 trở lên | 5 trên 6 tuần, thường là 0,98 | Bình thường |
+| 0,8 đến 0,9 | Thỉnh thoảng | Vẫn bình thường |
+| Dưới 0,8 | 1 trên 20 tuần | Nên tìm hiểu lý do trước khi merge |
+| Dưới 0,5 | Chưa từng, thấp nhất là 0,61 | Gần như chắc chắn dữ liệu hoặc code có vấn đề, **kể cả khi điểm vẫn đẹp** |
+
+Vì sao học thêm có một tuần mà thứ tự vẫn xê dịch? Model này đơn giản, nên có hôm nó đoán cùng một con số cho hơn chục mã. Những mã đó gần như ngang hàng, chỉ cần lệch rất nhỏ là đổi chỗ cho nhau.
+
+**3. What changed? Cái gì đã đổi?** Model sinh ra từ code và dữ liệu, nên chỉ có hai khả năng:
+
+- Chỉ có giá mới: kết quả của câu 1 và 2 phải gần như cũ.
+- Có cả code: đọc danh sách file. `features.py`, `params.yaml`, `uv.lock` đổi thì model có thể khác thật. Những file chỉ phục vụ API hay pipeline thì không ảnh hưởng gì. Danh sách chỉ hiện 10 file đầu, bấm **See every change** để xem hết.
+
+**4. Learned until. Nó học đến ngày nào?** Phải mới hơn `champion`, nếu không thì merge cũng chẳng được gì.
+
+### Merge hay đóng?
+
+| Bạn thấy | Làm gì |
+|---|---|
+| Học đến ngày mới hơn, xếp hạng gần giống, chỉ có giá mới | Merge. Đây là trường hợp của gần như mọi tuần |
+| Dự đoán giống hệt `champion` | Đóng. Vẫn là model cũ, merge không đổi gì |
+| Có đổi code hoặc feature, `rank_ic` cao hơn | Merge, hoặc cho nó thử [trên 10% lượt gọi](canary.md) trước |
+| Mức giống dưới 0,8 mà bạn không biết vì sao | Khoan merge. Tìm lý do ở câu 3 trước |
+
+Không quyết định ngay cũng không sao, bản cũ vẫn chạy. Tuần sau có version mới thì pull request cũ tự đóng.
+
+**Vì sao không để nó tự merge khi mọi thứ đều đẹp?** Gate chỉ bắt được những lỗi ta đã nghĩ ra trước. Người đọc bắt được thứ chưa ai viết thành luật, ví dụ xếp hạng khác hẳn tuần trước. Khi một quyết định đã lặp lại nhiều lần mà lần nào cũng giống nhau, lúc đó mới nên viết nó thành luật.
+
 ## Đọc kết quả
 
 | Bước đỏ | Nghĩa là |
 |---|---|
 | `gate` | Có version mới nhưng không đạt. `champion` cũ vẫn chạy, nên không gấp. Đọc dòng `FAIL` rồi tra bảng ở [mục 3 của sổ tay](commands.md#3-ra-model-mới) |
+| `propose` | Có version mới và nó đạt, nhưng chưa mở được pull request. Chạy lại bước này không sinh ra pull request thứ hai |
 | Các bước khác | Không có version mới. Đọc log của bước đó, sửa rồi chạy lại |
 
-Tất cả xanh thì có một ứng viên đang chờ bạn quyết định.
+Tất cả xanh thì có một pull request đang chờ bạn quyết định.
 
 ## Ví dụ: ứng viên đầu tiên
 
@@ -72,10 +119,10 @@ Lần chạy đầu tiên trên cluster, 26/12/2026, cho ra version 5. `champion
 |---|---|---|
 | Học đến | 18/12/2026 | 18/12/2026 |
 | `rank_ic` | 0,0417 | 0,0398 |
-| 5 mã đoán cao nhất | BSR, TCX, PLX, GVR, VJC | BSR, TCX, PLX, GVR, VJC |
+| 5 mã đoán cao nhất | BSR, TCX, GVR, VJC, SAB | BSR, TCX, GVR, VJC, VPL |
 
 - Điểm thấp hơn 0,0019 không có nghĩa là model kém hơn. Mức đó nằm trong phần nhiễu ở trên.
-- Version 5 đoán mọi mã đều cao hơn khoảng 0,2 điểm phần trăm. Điều này không quan trọng, vì ta dùng model để **xếp hạng** các mã, và thứ tự gần như không đổi.
+- Version 5 đoán mọi mã đều cao hơn khoảng 0,2 điểm phần trăm. Điều này không quan trọng, vì ta dùng model để **xếp hạng** các mã, và thứ tự gần giống nhau: 0,91 trên 1.
 - Khác biệt thật nằm ở dữ liệu: version 5 học từ lịch sử giá SAB đã sửa, đúng loại giá mà pipeline hằng ngày sẽ đưa cho nó.
 
 Khai báo của pipeline: [apps/pipeline/weekly.yaml](https://github.com/Hoangvu75/stock-prediction-gitops/blob/main/apps/pipeline/weekly.yaml). Bước `snapshot`: [scripts/snapshot.sh](../../scripts/snapshot.sh).

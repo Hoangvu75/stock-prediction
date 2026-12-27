@@ -57,6 +57,8 @@ Vì sao không cho lệch một chút? Cùng model, cùng feature, cùng thư vi
 
 Hai file đó nằm ở `apps/model/environments/` trong repo gitops.
 
+**Mỗi tuần thì chỉ cần merge một lần.** Pipeline hằng tuần mở một pull request đổi cả hai file ([cách đọc nó](weekly-pipeline.md#đọc-pull-request)). Bước 4 vẫn chặn cho đến khi staging đạt rồi mới cho đi tiếp, nên gộp lại vẫn an toàn như làm hai lần. Nếu staging trượt, production giữ bản cũ, và bạn revert pull request đó.
+
 **Image mới cũng đi đường này.** Model không đổi nhưng code hoặc thư viện đổi thì kết quả vẫn có thể sai. Khi `smoke-test` đạt, nó ghi thêm "image này đã đạt". `check-staging` chỉ cho production dùng image đã đạt.
 
 **`champion` giờ là nhãn tự động.** Nó chuyển ở bước cuối cùng, sau khi production đã thật sự chạy version mới. Nếu chuyển trước mà server không bật lên được, pipeline tối nay sẽ đoán bằng một model mà API không hề chạy.

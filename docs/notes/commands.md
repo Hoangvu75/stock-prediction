@@ -19,7 +19,7 @@ MLflow chạy trên cluster, nên máy phải bật cluster và đặt biến `M
 | [6. Thử một ý tưởng](#6-thử-một-ý-tưởng) | nhánh mới → sửa → `dvc repro` → `dvc metrics diff` |
 | [7. Model này từ đâu ra?](#7-model-này-từ-đâu-ra) | MLflow → commit → `git switch --detach` → `dvc pull` |
 | [8. Pipeline hằng ngày](#8-pipeline-hằng-ngày) | `argo list` → `argo get` → `argo logs` → `argo submit` |
-| [9. Duyệt model mới mỗi tuần](#9-duyệt-model-mới-mỗi-tuần) | `argo list --prefix weekly` → `argo logs` → như mục 3 |
+| [9. Duyệt model mới mỗi tuần](#9-duyệt-model-mới-mỗi-tuần) | đọc [pull request](https://github.com/Hoangvu75/stock-prediction-gitops/pulls) của pipeline → merge hoặc đóng |
 | [10. Hỏi model đang chạy](#10-hỏi-model-đang-chạy) | `curl .../v1/models/vn30-return-5d` |
 | [11. Tra một mã](#11-tra-một-mã-trong-online-store) | `psql store -c "select ..."` |
 | [12. Hỏi API](#12-hỏi-api-và-xem-nó-đã-trả-lời-gì) | `curl http://api.localhost/predictions/BSR` |
@@ -272,19 +272,34 @@ Vì sao không dùng `champion` hôm nay: [chạy bù](daily-pipeline.md#chạy-
 
 ## 9. Duyệt model mới mỗi tuần
 
-9:00 sáng thứ Bảy, cluster tải giá, cất dữ liệu lại, train và chạy gate. Nó dừng ở đó: không có gì đổi cho đến khi bạn đưa version đó lên. Từng bước làm gì và vì sao: [weekly-pipeline.md](weekly-pipeline.md).
+9:00 sáng thứ Bảy, cluster tải giá, train và chạy gate. Model đạt thì nó mở một pull request ở [repo gitops](https://github.com/Hoangvu75/stock-prediction-gitops/pulls).
+
+**Đọc nó rồi merge hoặc đóng.** Từng phần của nó nói gì, và khi nào nên merge: [weekly-pipeline.md](weekly-pipeline.md#đọc-pull-request).
+
+Merge xong thì mọi thứ tự chạy: staging thử trước, vài phút sau production đi theo, rồi `champion` chuyển sang. Xem lại bằng:
+
+```sh
+kubectl -n prod logs job/promote                  # cần thấy: champion: version 5 -> 8
+```
+
+Muốn xem trước nội dung cho một version bất kỳ mà không mở pull request:
+
+```sh
+uv run stock-prediction propose --version 8 --dry-run
+```
+
+Sáng thứ Bảy không thấy pull request nào thì xem pipeline dừng ở đâu:
 
 ```sh
 argo -n pipeline list --prefix weekly             # chạy chưa, xanh hay đỏ?
 argo -n pipeline logs <tên> | grep gate-          # số version và bảng PASS / FAIL
 ```
 
-Đồng ý thì đưa lên bằng bước 2 và 3 của [mục 3](#3-ra-model-mới).
-
 | Bạn thấy | Làm gì |
 |---|---|
-| Xanh hết | Như [mục 3](#3-ra-model-mới): chỉ có thêm giá mới thì đưa lên. Tối thứ Hai pipeline hằng ngày dùng nó |
+| Xanh hết mà không có pull request mới | Version đó đã ở staging và production rồi. Log của `propose` nói rõ |
 | `gate` đỏ | Không gấp, `champion` cũ vẫn chạy. Tra dòng `FAIL` ở [mục 3](#3-ra-model-mới) |
+| `propose` đỏ | GitHub không trả lời, hoặc key của GitHub App sai. Model đã có sẵn, nên chỉ cần đưa lên bằng [mục 3](#3-ra-model-mới) |
 | `snapshot` đỏ | `Permission denied (publickey)`: deploy key trên GitHub bị xóa hoặc sai. `Access Denied`: token R2 của pipeline thiếu bucket `stock-prediction-dvc` |
 | Bước khác đỏ | Như bảng ở [mục 8](#8-pipeline-hằng-ngày). Bước `prepare` gồm cả `validate` |
 
@@ -669,6 +684,38 @@ Mở sẵn hai trang: <http://argocd.localhost> và <http://grafana.localhost/d/
 
 </details>
 
+**Bài 15. Duyệt model như một người review.** Đây là việc bạn sẽ làm mỗi sáng thứ Bảy. Đọc [cách đọc pull request](weekly-pipeline.md#đọc-pull-request) trước.
+
+1. Mở pull request đang chờ ở [repo gitops](https://github.com/Hoangvu75/stock-prediction-gitops/pulls), do `hoangvu75-model-pipeline` tạo. Đọc từ trên xuống, rồi **tự quyết định trước**: merge hay đóng, vì sao?
+
+2. Giờ thử một trường hợp khó hơn. Giả sử sáng thứ Bảy bạn nhận được pull request cho version 3. In nội dung của nó ra, không mở pull request thật:
+
+   ```sh
+   uv run stock-prediction propose --version 3 --dry-run
+   ```
+
+3. **Đoán trước**: version 4 đã trượt gate. Lệnh này sẽ in ra gì cho version 4? Chạy thử.
+
+4. Quay lại pull request ở bước 1 và làm theo quyết định của bạn: bấm **Merge** hoặc **Close pull request**.
+
+Đạt khi trả lời được, cho pull request của version 3:
+
+- a. `rank_ic` của version 3 cao hơn. Vậy nó tốt hơn version 5?
+- b. Hai bản giống nhau 0,91. Con số đó đo cái gì? Có đáng lo không?
+- c. Bạn merge hay đóng? Dựa vào dòng nào?
+
+<details><summary>Đáp án</summary>
+
+Bước 1: đóng. `Every prediction is the same` nghĩa là model mới y hệt model đang chạy. Merge cũng không hỏng gì, chỉ là không được gì. Danh sách file ở `What changed?` có thể dài, vì code của API và pipeline cũng nằm trong đó. Dự đoán không đổi chứng tỏ những file đó không ảnh hưởng tới model.
+
+Bước 3: lệnh dừng với `version 4 has not passed the gate`. Không có gì để đề xuất.
+
+- a. Không biết được. Lệch 0,0019, trong khi tới 0,005 vẫn là nhiễu.
+- b. Nó đo hai bảng xếp hạng 30 mã giống nhau bao nhiêu, 1 là cùng một thứ tự. 0,91 là mức bình thường giữa hai model cách nhau một tuần, không đáng lo. Hạng 5 đổi từ VPL sang SAB, mà version 3 đoán hai mã đó gần bằng nhau: SAB +0,39%, VPL +0,38%.
+- c. Đóng. Hai bản học đến **cùng một ngày**, nên version 3 không biết thêm gì mới. Và nó học từ giá SAB chưa điều chỉnh. Điều thứ hai không có trong pull request, bạn biết vì bạn đã theo dõi dữ liệu. Đó là lý do vẫn cần người duyệt.
+
+</details>
+
 ## Thông báo hay gặp
 
 | Thông báo | Nghĩa là gì | Cách xử lý |
@@ -678,6 +725,7 @@ Mở sẵn hai trang: <http://argocd.localhost> và <http://grafana.localhost/d/
 | `version N has not passed the gate` | Version chưa kiểm tra hoặc đã trượt, nên không được lên production | Chạy `gate --version N` và đọc dòng `FAIL` |
 | `version N has not passed in staging` | Version chưa chạy đúng ở staging. Trong ngoặc là lý do: `not checked`, `checking` hoặc `failed` | [Mục 3](#3-ra-model-mới), bước 2 |
 | `this image (commit ...) has not passed in staging yet` | Code mới vừa được đưa lên, production đang chờ staging thử xong | Không cần làm gì, nó tự đi tiếp sau một phút. Lâu hơn thì đọc log của `smoke-test` |
+| `version N is the champion already` | `propose` không có gì để đề xuất, production đang chạy đúng version đó | Không cần làm gì |
 | `production follows Git: ...` | Bạn vừa gõ `promote` bằng tay | [Mục 3](#3-ra-model-mới), bước 3 |
 | `Retrying (Retry(total=...` lặp lại mãi | Không gọi được MLflow server | `Ctrl+C`, bật Docker rồi chạy `./bootstrap/up.sh` trong repo gitops |
 | `Registered model alias champion not found` | Chưa version nào lên production | Mở `model-prod` trên Argo CD xem nó dừng ở đâu |

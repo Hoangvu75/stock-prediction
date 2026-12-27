@@ -1,6 +1,6 @@
 # Stock Prediction MLOps: kế hoạch
 
-Cập nhật: 2026-12-26. Trạng thái: **đang ở Phase 4, phần 6 trên 6**. Xem [bảng tiến độ](#đang-ở-đâu).
+Cập nhật: 2026-12-27. Trạng thái: **xong Phase 4, tiếp theo là Phase 5**. Xem [bảng tiến độ](#đang-ở-đâu).
 
 ## 1. Mục tiêu
 
@@ -165,8 +165,8 @@ Mỗi phase chỉ xong khi đạt hết điều kiện ở mục "Xong khi".
 | 1. ML chạy ở local | Từ giá thô đến dự đoán, bằng lệnh gõ tay | ✅ 2026-12-24 |
 | 2. Platform bằng GitOps | Cluster có sẵn MLflow, Vault, backup, monitoring | ✅ 2026-12-25 |
 | 3. Pipeline trong cluster | Các lệnh của Phase 1 tự chạy theo lịch | ✅ 2026-12-26 |
-| **4. Serving** | **API trả dự đoán, đổi model bằng pull request** | **Xong 5 trên 6 phần** |
-| 5. Giám sát và train lại | Biết khi nào model xuống phong độ | |
+| 4. Serving | API trả dự đoán, đổi model bằng pull request | ✅ 2026-12-27 |
+| **5. Giám sát và train lại** | **Biết khi nào model xuống phong độ** | **Tiếp theo** |
 | 6. Hardening | Image có chữ ký, quyền tối thiểu, load test | |
 | 7. Feast (mở rộng) | Feature store | |
 | 8. RAG (mở rộng) | Giải thích biến động bằng tin tức | |
@@ -264,7 +264,7 @@ Ghi chú: [notes/daily-pipeline.md](notes/daily-pipeline.md).
 **Phần 5, luồng hằng tuần.**
 
 - 9:00 sáng thứ Bảy. Trước khi train, dữ liệu được cất vào R2 bằng DVC, còn hash của nó nằm trong một commit riêng có tag `data-<ngày>-<commit>`. Commit này không nằm trên `main`. MLflow ghi nó vào model, nên từ model tìm lại được cả code lẫn dữ liệu.
-- Pipeline dừng ở `gate`. `promote` vẫn do bạn quyết định.
+- Pipeline dừng ở `gate`. Từ Phase 4, phần 6 nó đi thêm một bước: mở pull request để bạn quyết định.
 - Các bước này cần Git và DVC, nên chạy bằng một image thứ hai, build từ cùng một Dockerfile. Image dùng để dự đoán không phải mang theo chúng.
 
 Ghi chú: [notes/weekly-pipeline.md](notes/weekly-pipeline.md).
@@ -290,7 +290,7 @@ Ghi chú: [chạy bù](notes/daily-pipeline.md#chạy-bù-backfill).
 | 3. API | FastAPI: nhận mã cổ phiếu, lấy feature, gọi model server, ghi lại từng lần dự đoán | ✅ |
 | 4. Promote bằng Git | Hai môi trường `staging` và `prod`. Version đang chạy nằm trong Git, `champion` trên MLflow đi theo nó | ✅ |
 | 5. Canary | Model mới nhận 10% lượt gọi trước. So độ trễ, lỗi và dự đoán của hai bản, rồi lên 100% hoặc quay lại | ✅ |
-| 6. Pipeline mở pull request | Model qua gate thì pipeline hằng tuần tự mở PR. Việc của bạn chỉ còn đọc và merge | |
+| 6. Pipeline mở pull request | Model qua gate thì pipeline hằng tuần tự mở PR. Việc của bạn chỉ còn đọc và merge | ✅ |
 
 **Phần 1, model server.**
 
@@ -337,6 +337,15 @@ Ghi chú: [notes/promotion.md](notes/promotion.md).
 
 Ghi chú: [notes/canary.md](notes/canary.md).
 
+**Phần 6, pipeline mở pull request.**
+
+- Bước `propose` sau `gate` so version mới với `champion` bằng lời: điểm lệch có phải nhiễu không, hai bản xếp hạng giống nhau bao nhiêu, code nào đã đổi.
+- Một pull request đổi cả staging lẫn production. Production vẫn chờ staging đạt.
+- Pipeline dùng một GitHub App chỉ thấy repo gitops. Luật trên GitHub không cho nó merge, tự duyệt hay ghi thẳng vào `main`.
+- Có version mới hơn thì pull request cũ tự đóng.
+
+Ghi chú: [notes/weekly-pipeline.md](notes/weekly-pipeline.md#đọc-pull-request).
+
 **Lưu ý khi sửa phần canary**, đo với KServe 0.21.0 và Cilium:
 
 - Predictor chính không đặt `name`. Nếu tên đổi theo version, KServe xóa pod cũ trước khi pod mới sẵn sàng: đổi version tốt thì gián đoạn 8 giây, chọn nhầm version hỏng thì sập hẳn.
@@ -368,7 +377,7 @@ Ghi chú: [notes/canary.md](notes/canary.md).
 - Kyverno, ký image bằng cosign, CiliumNetworkPolicy (quan sát bằng Hubble), RBAC tối thiểu, securityContext.
 - Vault cấp tài khoản Postgres động, có thời hạn, thay cho mật khẩu cố định.
 - Giới hạn lại token R2 của MLflow, chỉ còn bucket của nó.
-- Thay deploy key của pipeline hằng tuần. GitHub coi nó ngang quyền admin, nên nó vẫn thêm được commit vào `main`; hiện chỉ chặn được việc xóa và ghi đè. Cách sửa: GitHub App, hoặc đẩy tag sang một repo riêng.
+- Thay deploy key của pipeline hằng tuần. GitHub coi nó ngang quyền admin, nên nó vẫn thêm được commit vào `main`; hiện chỉ chặn được việc xóa và ghi đè. Cách sửa: dùng luôn GitHub App của Phase 4, phần 6, hoặc đẩy tag sang một repo riêng.
 - HPA/PDB, load test bằng k6.
 - Runbook, model card.
 - **Xong khi:** image chưa ký bị từ chối; xóa pod bất kỳ mà API vẫn chạy.
@@ -449,3 +458,4 @@ Ghi chú: [notes/canary.md](notes/canary.md).
 - 2026-12-26: Phase 4, phần 3. API trả lời trong khoảng 12 mili giây, cả 30 mã trùng tuyệt đối với model gọi trực tiếp. Thử trên cluster riêng: xóa hẳn database lúc API đang chạy, dựng lại thì API tự nối lại và tự tạo lại bảng log, không cần khởi động lại.
 - 2026-12-26: Phase 4, phần 4. Thử trên cluster riêng, gọi liên tục trong lúc đổi: đưa version mới lên 899/899 lượt được trả lời, rollback mất 28 giây và 676/676 lượt được trả lời. Version bỏ qua staging bị chặn; khi staging đạt, production tự đi tiếp. Đổi tên một feature thì `smoke-test` trượt và ghi đúng tên feature. Một test do Cursor viết lặp vô hạn vì đồng hồ giả không chạy, phát hiện khi review.
 - 2026-12-26: Phase 4, phần 5. Canary bằng KServe và trang Grafana so sánh hai version. Thử trên cluster riêng với canary 10%: 887/113 trên 1000 lượt; bật canary 900/900, lên 100% 700/700, quay về 900/900 lượt được trả lời. Image mới giờ cũng phải đạt ở staging. Ba chỗ chỉ lộ ra khi thử: `smoke-test` có thể chấm nhầm server cũ khi chỉ đổi image, `promote` chờ mãi nếu canary nhận phần lớn lượt gọi, và trung bình của dự đoán tính sai trên Prometheus vì có số âm nên trang dùng trung vị.
+- 2026-12-27: Phase 4, phần 6, và hết Phase 4. Pipeline hằng tuần chạy trên cluster, ra version 8, tự mở pull request và tự đóng pull request của version 7. Thử bằng chính key của GitHub App: merge, tự duyệt, ghi vào `main`, tắt luật đều bị GitHub từ chối. Đổi image trong lúc gọi liên tục: 1240/1240 lượt được trả lời. Đo 59 cặp model cách nhau một tuần: thứ tự xếp hạng thường giống nhau 0,98, dưới 0,8 chỉ 1 trên 20 tuần.

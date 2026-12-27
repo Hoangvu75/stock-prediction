@@ -6,7 +6,7 @@ It runs on Kubernetes and is deployed entirely through GitOps.
 The model is deliberately simple. The focus is the system around it: data validation, versioning,
 automated training, canary releases, monitoring and retraining.
 
-> **Status:** Phases 1 to 3 are done: the pipeline runs locally from price ingestion to predictions, and a local Kubernetes cluster runs MLflow, Vault, database backups and monitoring through GitOps. Pipelines in the cluster predict every trading day, fill in the sessions they missed, and train a new model every weekend. Phase 4 is in progress: KServe serves the model over HTTP, PostgreSQL holds the latest features, and an API answers with the prediction of a stock symbol and records every answer. A pull request chooses the model in production, after staging has checked it, and a new model can answer a share of the requests first. Next, the weekly pipeline opens that pull request itself.
+> **Status:** Phases 1 to 4 are done: the pipeline runs locally from price ingestion to predictions, and a local Kubernetes cluster runs MLflow, Vault, database backups and monitoring through GitOps. Pipelines in the cluster predict every trading day, fill in the sessions they missed, and train a new model every weekend. KServe serves the model over HTTP, PostgreSQL holds the latest features, and an API answers with the prediction of a stock symbol and records every answer. A pull request chooses the model in production, after staging has checked it, and a new model can answer a share of the requests first. The weekly pipeline opens that pull request itself and compares the new model with the current one, but only a person can merge it. Next is Phase 5: measuring the model once the real prices are known, and noticing when the data drifts.
 >
 > The model ranked stocks slightly better than chance on 2022–2025, but showed no skill in the final check on 2026 ([details](docs/notes/backtest.md), Vietnamese).
 >
@@ -23,7 +23,8 @@ automated training, canary releases, monitoring and retraining.
 5. Every week, or when drift is detected, training runs on a dataset that DVC freezes in Cloudflare R2.
 6. MLflow registers every trained model. Only one that passes the quality gate may go further.
 7. The pipeline opens a pull request with the new model version. It never deploys by itself.
-8. After the merge, Argo CD rolls the model out on KServe, first to 10% of requests.
+8. After the merge, Argo CD rolls the model out on KServe: staging checks it, then production follows. A share of
+   the requests can go to it first.
 9. Users call the API, which reads the latest features from PostgreSQL and logs each prediction there.
 10. Evidently compares live data with training data and starts retraining when they drift apart.
 
@@ -53,6 +54,7 @@ uv run dvc repro                                # the four steps above, skipping
 uv run stock-prediction tune                    # optional: searches hyperparameters with Optuna, writes params.yaml
 uv run stock-prediction train                   # registers a new LightGBM version; needs a clean Git tree
 uv run stock-prediction gate --version 1        # the checks a version must pass before it is used
+uv run stock-prediction propose --version 1 --dry-run   # compares it with the champion, in plain words
 uv run stock-prediction promote --version 1 --unserved  # makes it the champion, also used to roll back
 uv run stock-prediction predict                 # 5-session forecasts by the champion
 ```
