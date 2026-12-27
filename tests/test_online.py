@@ -2,6 +2,7 @@ import logging
 import struct
 from datetime import date
 from pathlib import Path
+from uuid import uuid4
 
 import pandas as pd
 import psycopg
@@ -344,3 +345,98 @@ def test_latest_features_refuses_a_session_without_symbols(tmp_path: Path) -> No
 
     with pytest.raises(online.MaterializeError, match="no symbols"):
         online.latest_features(str(tmp_path))
+
+
+def stored_sessions(db: psycopg.Connection[tuple[object, ...]]) -> list[tuple[object, ...]]:
+    return list(db.execute("SELECT session, next_session FROM sessions ORDER BY session"))
+
+
+def test_next_session_is_stored_with_the_asked_session_and_updated(
+    db: psycopg.Connection[tuple[object, ...]], tmp_path: Path
+) -> None:
+    write_session(tmp_path, "2026-12-24", ["AAA"])
+    write_session(tmp_path, "2026-12-25", ["AAA"])
+
+    online.materialize(str(tmp_path), db, date(2026, 12, 25), date(2026, 12, 28))
+
+    assert stored_sessions(db) == [(date(2026, 12, 25), date(2026, 12, 28))]
+    assert {row[1] for row in stored(db, "predictions")} == {date(2026, 12, 24), date(2026, 12, 25)}
+
+    online.materialize(str(tmp_path), db, date(2026, 12, 25), date(2026, 12, 29))
+
+    assert stored_sessions(db) == [(date(2026, 12, 25), date(2026, 12, 29))]
+
+
+def test_without_next_session_an_existing_row_stays(
+    db: psycopg.Connection[tuple[object, ...]], tmp_path: Path
+) -> None:
+    write_session(tmp_path, "2026-12-25", ["AAA"])
+    online.materialize(str(tmp_path), db, date(2026, 12, 25), date(2026, 12, 28))
+
+    online.materialize(str(tmp_path), db, date(2026, 12, 25))
+
+    assert stored_sessions(db) == [(date(2026, 12, 25), date(2026, 12, 28))]
+
+
+def test_next_session_that_is_not_later_writes_nothing(
+    db: psycopg.Connection[tuple[object, ...]], tmp_path: Path
+) -> None:
+    write_session(tmp_path, "2026-12-25", ["AAA"])
+
+    with pytest.raises(online.MaterializeError, match="2026-12-25"):
+        online.materialize(str(tmp_path), db, date(2026, 12, 25), date(2026, 12, 25))
+    with pytest.raises(online.MaterializeError, match="2026-12-24"):
+        online.materialize(str(tmp_path), db, date(2026, 12, 25), date(2026, 12, 24))
+
+    assert db.execute("SELECT to_regclass('features')").fetchone() == (None,)
+    assert db.execute("SELECT to_regclass('predictions')").fetchone() == (None,)
+    assert db.execute("SELECT to_regclass('sessions')").fetchone() == (None,)
+
+
+def test_a_failed_sessions_insert_rolls_back_the_features(
+    db: psycopg.Connection[tuple[object, ...]], tmp_path: Path
+) -> None:
+    write_session(tmp_path, "2026-12-25", ["AAA"])
+    db.execute(
+        """
+        CREATE TABLE sessions (
+            session date PRIMARY KEY,
+            next_session date NOT NULL CHECK (false)
+        )
+        """
+    )
+
+    with pytest.raises(psycopg.Error):
+        online.materialize(str(tmp_path), db, date(2026, 12, 25), date(2026, 12, 28))
+
+    assert stored(db, "features") == []
+    assert stored(db, "predictions") == []
+    assert stored_sessions(db) == []
+
+
+def test_another_role_can_select_the_sessions_table(
+    db: psycopg.Connection[tuple[object, ...]], tmp_path: Path
+) -> None:
+    write_session(tmp_path, "2026-12-25", ["AAA"])
+    online.materialize(str(tmp_path), db, date(2026, 12, 25), date(2026, 12, 28))
+    schema = db.execute("SELECT current_schema()").fetchone()
+    assert schema is not None and isinstance(schema[0], str)
+    role = "r" + uuid4().hex
+    db.execute(sql.SQL("CREATE ROLE {}").format(sql.Identifier(role)))
+    db.execute(
+        sql.SQL("GRANT USAGE ON SCHEMA {} TO {}").format(
+            sql.Identifier(schema[0]), sql.Identifier(role)
+        )
+    )
+    try:
+        db.execute(sql.SQL("SET ROLE {}").format(sql.Identifier(role)))
+        rows = list(db.execute("SELECT session, next_session FROM sessions"))
+        assert rows == [(date(2026, 12, 25), date(2026, 12, 28))]
+    finally:
+        db.execute("RESET ROLE")
+        db.execute(
+            sql.SQL("REVOKE USAGE ON SCHEMA {} FROM {}").format(
+                sql.Identifier(schema[0]), sql.Identifier(role)
+            )
+        )
+        db.execute(sql.SQL("DROP ROLE {}").format(sql.Identifier(role)))

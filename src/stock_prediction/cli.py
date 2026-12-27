@@ -77,6 +77,13 @@ def trading_day(args: argparse.Namespace) -> None:
     if not today <= day <= sessions[-1]:
         logger.error("DNSE only knows the sessions from %s to %s, not %s", today, sessions[-1], day)
         raise SystemExit(1)
+    if args.next_file is not None:
+        later = [session.isoformat() for session in sessions if session > day]
+        if not later:
+            # Not worth losing the predictions of today
+            logger.warning("DNSE knows no session after %s", day)
+        # stdout is what the pipeline reads; the next session goes only to the file
+        args.next_file.write_text("".join(later[:1]), encoding="utf-8")
     print("true" if day in sessions else "false")
 
 
@@ -439,12 +446,15 @@ def serve(args: argparse.Namespace) -> None:
 
 def api(args: argparse.Namespace) -> None:
     import uvicorn
+    from prometheus_client import start_http_server
 
     from stock_prediction.api import connection_pool, create_app
 
     pool = connection_pool()
     with _model_client(args.model_url, args.model_host) as model:
         app = create_app(pool, model, args.model_name)
+        # The gateway sends everything on the first port to the public
+        start_http_server(args.metrics_port, registry=app.state.metrics)
         # The probe and the gateway reach the pod, not only localhost
         uvicorn.run(app, host="0.0.0.0", port=args.port, access_log=False)  # noqa: S104
 
@@ -504,7 +514,7 @@ def materialize(args: argparse.Namespace) -> None:
 
     try:
         with psycopg.connect(autocommit=True) as connection:
-            load(args.source, connection, args.session)
+            load(args.source, connection, args.session, args.next_session)
     except MaterializeError as error:
         logger.error("%s", error)
         raise SystemExit(1) from None
@@ -591,6 +601,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     command = commands.add_parser("trading-day", help="print whether a day is a trading session")
     command.add_argument("--date", type=date.fromisoformat, help="default: today in Vietnam")
+    command.add_argument(
+        "--next-file",
+        type=Path,
+        help="write the first session after this day here; empty if DNSE does not know it",
+    )
     command.set_defaults(run=trading_day)
 
     command = commands.add_parser("compare", help="cross-check DNSE against Yahoo")
@@ -719,6 +734,7 @@ def build_parser() -> argparse.ArgumentParser:
     command.add_argument("--model-host", help="Host header, so that the gateway can pick the route")
     command.add_argument("--model-name", required=True, help="name in the model server URLs")
     command.add_argument("--port", type=int, default=8080)
+    command.add_argument("--metrics-port", type=int, default=9090)
     command.set_defaults(run=api)
 
     command = commands.add_parser(
@@ -739,6 +755,11 @@ def build_parser() -> argparse.ArgumentParser:
     command.add_argument("--source", required=True, help="s3:// or a folder of sessions")
     command.add_argument(
         "--session", type=date.fromisoformat, help="load this session again, even if it is stored"
+    )
+    command.add_argument(
+        "--next-session",
+        type=date.fromisoformat,
+        help="the session after --session, stored with its features",
     )
     command.set_defaults(run=materialize)
 
@@ -781,5 +802,8 @@ def build_parser() -> argparse.ArgumentParser:
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
-    args = build_parser().parse_args()
+    parser = build_parser()
+    args = parser.parse_args()
+    if args.run is materialize and args.next_session is not None and args.session is None:
+        parser.error("--next-session requires --session")
     args.run(args)

@@ -199,6 +199,57 @@ def test_trading_day_outside_what_dnse_knows_exits(
     assert capsys.readouterr().out == ""
 
 
+HOLIDAY = ["2027-02-02", "2027-02-03", "2027-02-11"]
+
+
+@pytest.mark.parametrize(
+    ("now", "day", "expected", "following"),
+    [
+        ("2027-02-03T10:00:00+07:00", "2027-02-03", "true", "2027-02-11"),
+        ("2027-02-03T10:00:00+07:00", "2027-02-04", "false", "2027-02-11"),
+        ("2027-02-03T10:00:00+07:00", None, "true", "2027-02-11"),
+        (FRIDAY, "2026-12-25", "true", "2026-12-28"),
+        (FRIDAY, "2026-12-26", "false", "2026-12-28"),
+    ],
+)
+def test_trading_day_writes_the_next_session_and_keeps_stdout(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    now: str,
+    day: str | None,
+    expected: str,
+    following: str,
+) -> None:
+    sessions = HOLIDAY if now.startswith("2027") else ["2026-12-25", "2026-12-28", "2026-12-30"]
+    path = tmp_path / "next"
+    argv = ["--next-file", str(path)]
+    if day is not None:
+        argv = ["--date", day, *argv]
+
+    run_trading_day(tmp_path, monkeypatch, now, sessions, *argv)
+
+    assert capsys.readouterr().out == f"{expected}\n"
+    assert path.read_text(encoding="utf-8") == following
+
+
+def test_trading_day_without_a_later_session_still_answers(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    path = tmp_path / "next"
+
+    run_trading_day(
+        tmp_path, monkeypatch, "2027-02-11T10:00:00+07:00", HOLIDAY, "--next-file", str(path)
+    )
+
+    assert "no session after 2027-02-11" in caplog.text
+    assert capsys.readouterr().out == "true\n"
+    assert path.read_text(encoding="utf-8") == ""
+
+
 def test_ingest_without_a_key_exits(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -765,6 +816,18 @@ def test_save_answers_and_check_answers_exit_on_a_wrong_url(
 
 def test_materialize_requires_a_source(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("sys.argv", ["prog", "materialize"])
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    assert exit_info.value.code == 2
+
+
+def test_materialize_next_session_requires_session(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "sys.argv",
+        ["prog", "materialize", "--source", "store", "--next-session", "2026-12-28"],
+    )
 
     with pytest.raises(SystemExit) as exit_info:
         cli.main()
