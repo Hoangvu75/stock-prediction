@@ -786,14 +786,14 @@ Bước 3: lệnh dừng với `version 4 has not passed the gate`. Không có g
 
 **Bài 17. Ai nói sai?** Đọc [skew.md](skew.md) trước. Lần này là một lỗi hay gặp khi ghép bảng: FPT nhận nhầm 18 feature của BSR.
 
-Hỏi hai mã và ghi lại hai con số:
+**Bước 1.** Hỏi hai mã và ghi lại hai con số:
 
 ```sh
 curl http://api.localhost/predictions/BSR
 curl http://api.localhost/predictions/FPT
 ```
 
-Gây lỗi, rồi hỏi FPT **hai lần**:
+**Bước 2.** Gây lỗi, rồi hỏi FPT **hai lần**:
 
 ```sh
 kubectl -n prod exec online-store-1 -c postgres -- psql store -c \
@@ -803,14 +803,16 @@ curl http://api.localhost/predictions/FPT
 curl http://api.localhost/predictions/FPT
 ```
 
-Sửa lại từ R2, rồi hỏi FPT một lần nữa. Nếu `session` bạn thấy ở trên không phải 2026-12-25 thì thay bằng ngày đó:
+**Bước 3.** Sửa lại từ R2, rồi hỏi FPT một lần nữa. Nếu `session` bạn thấy ở trên không phải 2026-12-25 thì thay bằng ngày đó:
 
 ```sh
 argo -n pipeline submit --from workflowtemplate/daily --entrypoint materialize -p session=2026-12-25 --watch
 curl http://api.localhost/predictions/FPT
 ```
 
-**Đoán trước**: trong bảng **Where the API and the pipeline disagree**, dòng mới của FPT sẽ ghi mấy câu bị lệch? BSR có dòng nào không? Rồi chạy kiểm tra và mở <http://grafana.localhost/d/model>:
+**Bước 4.** Đoán trước: trong bảng **Where the API and the pipeline disagree**, dòng mới của FPT sẽ ghi mấy câu bị lệch? BSR có dòng nào không?
+
+**Bước 5.** Trang này chưa biết gì về những câu bạn vừa hỏi: bình thường phải chờ pipeline 19:00. Chạy phép kiểm tra ngay bây giờ, rồi mở <http://grafana.localhost/d/model>. Dòng mới của FPT là dòng có **First** trùng giờ bạn vừa làm:
 
 ```sh
 argo -n pipeline submit --from workflowtemplate/daily --entrypoint check-answers -p session=2026-12-25 --watch
