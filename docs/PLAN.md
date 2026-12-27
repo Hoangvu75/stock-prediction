@@ -374,7 +374,7 @@ Ghi chú: [notes/weekly-pipeline.md](notes/weekly-pipeline.md#đọc-pull-reques
 | 3. Phát hiện drift | So feature mỗi tối với dữ liệu mà model đã học, và vẽ báo cáo Evidently để xem kỹ từng feature | ✅ |
 | 4. Cảnh báo | Drift, dữ liệu cũ, API chậm hoặc lỗi. Cảnh báo nào cũng phải có việc để làm | ✅ |
 | 5. Train lại khi cần | Đo xem train sớm có giúp gì không, rồi mới quyết định có tự động hóa hay không | ✅ |
-| 6. Tập xử lý sự cố | Bạn chỉ nhận được triệu chứng, tự tìm nguyên nhân | |
+| 6. Tập xử lý sự cố | Bạn chỉ nhận được triệu chứng, tự tìm nguyên nhân | Đang làm, xong 1 |
 
 **Vì sao cần drift khi đã có điểm?** Điểm đến quá muộn. Đáp án của một dự đoán chỉ có sau 5 phiên, và đo trên 992 phiên của 2022–2025 thì phải gom khoảng 120 phiên, tức nửa năm, điểm mới bắt đầu đáng tin. Drift nhìn vào đầu vào, nên thấy được ngay trong ngày.
 
@@ -407,10 +407,11 @@ Ghi chú: [notes/drift.md](notes/drift.md).
 
 **Phần 4, cảnh báo.**
 
-- Bảy cảnh báo trên trang đầu của Grafana. Mỗi cái dẫn tới một mục trong ghi chú, nói phải làm gì.
+- Tám cảnh báo trên trang đầu của Grafana. Mỗi cái dẫn tới một mục trong ghi chú, nói phải làm gì.
 - Drift tách làm hai, vì cách xử lý ngược nhau: vượt giới hạn hơn 1,5 lần là lỗi, kêu ngay; vượt nhẹ trong 3 của 5 tối gần nhất là thị trường đổi. Ngưỡng do bạn chọn, sau khi thử trên 10 năm.
 - Feature có hạn dùng: đến phiên kế tiếp theo lịch của DNSE. Nhờ vậy cuối tuần và Tết không kêu nhầm.
 - Mất số liệu thì cảnh báo im lặng, nên có một cảnh báo riêng cho việc mất số liệu.
+- Cảnh báo thứ tám, hai bảng của online store lệch nhau, được thêm sau sự cố đầu tiên ở phần 6.
 
 Ghi chú: [notes/alerts.md](notes/alerts.md).
 
@@ -420,6 +421,10 @@ Ghi chú: [notes/alerts.md](notes/alerts.md).
 - Vì vậy bạn quyết định không làm phần tự động. Lịch thứ Bảy vẫn giữ. Cần gấp thì tự chạy pipeline hằng tuần bằng một lệnh.
 
 Ghi chú: [notes/weekly-pipeline.md](notes/weekly-pipeline.md#bao-lâu-thì-model-cũ-đi).
+
+**Phần 6, tập xử lý sự cố.** Đang làm. Mỗi sự cố xong thì có một biên bản: triệu chứng, nguyên nhân, cách tìm ra, cách ngăn lần sau.
+
+Ghi chú: [notes/incidents.md](notes/incidents.md).
 
 **Xong khi:** bơm dữ liệu lệch vào thì có cảnh báo, và bạn tìm ra nguyên nhân của một sự cố chỉ từ triệu chứng.
 
@@ -509,3 +514,4 @@ Ghi chú: [notes/weekly-pipeline.md](notes/weekly-pipeline.md#bao-lâu-thì-mode
 - 2026-12-27: Phase 5, phần 3. Mỗi tối feature được so với bản data mà model đã học, cất lúc train. Giới hạn lấy từ 2676 phiên cũ: 30 phiên vượt trong 10 năm, gần một nửa là Covid, đều chỉ 1,0 đến 1,2 lần; lỗi nhân 100 thì vượt 36 lần. Trang Evidently vẽ từng feature. Tìm ra chỗ mù khi thử: đảo dấu `ret_5` thì không feature nào bị báo, chỉ test bắt được. Đổi image trong lúc gọi liên tục: 462/462 lượt được trả lời.
 - 2026-12-27: Phase 5, phần 4. Bảy cảnh báo về model và dữ liệu, cái nào cũng nói phải làm gì. Đã gây sự cố trên cluster để thử: 5 cái kêu đúng và tắt khi sửa xong; `ApiSlow` và `ModelNotMeasured` mới thử bằng test. Gài 20 lỗi vào các quy tắc thì test bắt được cả 20. Chỉ lộ ra khi lên cluster: operator của PostgreSQL tự thêm một dòng cấu hình, làm Argo CD báo lệch mãi. Đổi image trong lúc gọi liên tục: 1357/1357 lượt được trả lời.
 - 2026-12-27: Phase 5, phần 5. Train 2018 model, mỗi tối của 2018–2025 một cái, để xem model cũ đi nhanh thế nào. `rank_ic` trên 2022–2025: vừa train 0,036, cũ một tuần 0,035, cũ một năm 0,043; chênh lệch là nhiễu. Trong 5 lần `MarketChanged` sẽ kêu trước 2026, model đã học các phiên lạ tốt hơn 2 lần và kém hơn 3 lần. Nên không làm train tự động khi có drift.
+- 2026-12-27: Phase 5, phần 6, sự cố 1: API trả lời bằng feature của một phiên không có thật, do có người ghi tay vào online store. Không cảnh báo nào kêu, vì cảnh báo đọc bảng `predictions` còn API đọc bảng `features`. Tìm ra nhờ `session` trong câu trả lời. Đã thêm hai lớp: database từ chối feature không có dự đoán, và cảnh báo `StoreTablesDiffer`. Gây lại đúng sự cố đó trên cluster thì bị từ chối; cảnh báo kêu sau 71 giây khi thử. Đổi image trong lúc gọi liên tục: 435/435 lượt được trả lời.

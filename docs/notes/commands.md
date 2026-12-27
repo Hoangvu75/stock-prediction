@@ -451,6 +451,7 @@ Mở <http://grafana.localhost>. **Critical alerts** thì làm ngay, vì API đa
 | Cảnh báo | Việc đầu tiên | Train lại? |
 |---|---|---|
 | `FeaturesTooOld` | Đọc bước hỏng của `daily` theo [mục 8](#8-pipeline-hằng-ngày), sửa trước 19:00 | Không |
+| `StoreTablesDiffer` | Xem hai bảng `features` và `predictions` [lệch nhau ở phiên nào](alerts.md#storetablesdiffer) | Không |
 | `FeatureOutOfRange`, `FeatureStuck` | Tìm lỗi trong code hoặc giá, sửa, chạy lại phiên đó | **Tuyệt đối không** |
 | `MarketChanged` | Xem tin tức có đúng vậy không. Tin dự đoán ít hơn | Không gấp, thứ Bảy tự train |
 | `ApiFails` | `curl http://api.localhost/predictions/BSR`, đọc `detail` | Không |
@@ -1131,6 +1132,7 @@ kubectl delete namespace lab && cd ~ && rm -r /tmp/lab
 | `... answers are different, ... instead of ...` | API đã trả lời khác với số tính từ R2 | [Mục 14](#14-api-có-nói-đúng-lời-model-không) |
 | `... is far from what version N learned` | Feature đó đi xa hơn mọi phiên bình thường mà model từng học | [Mục 15](#15-dữ-liệu-tối-nay-có-gì-lạ-không) |
 | `... is almost the same for all stocks` | Feature đó bị kẹt ở một giá trị, thường là do lỗi | [Mục 15](#15-dữ-liệu-tối-nay-có-gì-lạ-không) |
+| `violates foreign key constraint "features_have_predictions"` | Có người ghi tay vào `features` một phiên mà pipeline chưa dự đoán. Database từ chối | Đừng ghi tay. [Chép từ R2](#11-tra-một-mã-trong-online-store) |
 | `no new answers` | Từ lần trước đến giờ chưa ai hỏi API câu nào | Không cần làm gì |
 | `production follows Git: ...` | Bạn vừa gõ `promote` bằng tay | [Mục 3](#3-ra-model-mới), bước 3 |
 | `Retrying (Retry(total=...` lặp lại mãi | Không gọi được MLflow server | `Ctrl+C`, bật Docker rồi chạy `./bootstrap/up.sh` trong repo gitops |

@@ -20,6 +20,8 @@ Hai nơi cùng giữ một con số thì sớm muộn sẽ lệch nhau, nếu c�
 - **R2 là bản gốc.** Pipeline tính xong thì ghi vào đây trước.
 - **PostgreSQL là bản sao.** Chỉ được chép từ R2 sang, không ai tính hay sửa trực tiếp trong đó.
 
+Quy tắc chỉ viết ra giấy thì sẽ có ngày bị quên, nên có thêm hai lớp canh. Database **từ chối** một dòng `features` không có dự đoán đi kèm. Và nếu hai bảng vẫn lệch nhau thì cảnh báo [StoreTablesDiffer](alerts.md#storetablesdiffer) kêu. Cả hai ra đời từ [một sự cố](incidents.md#1-api-đọc-một-phiên-không-có-thật).
+
 Việc chép từ offline sang online có tên riêng là **materialize**. Trong pipeline hằng ngày, đó là bước `materialize`.
 
 Bước này chép phiên hôm nay trước. Sau đó nó so hai bên và chép **mọi phiên có trên R2 mà PostgreSQL chưa có**. Nhờ vậy:

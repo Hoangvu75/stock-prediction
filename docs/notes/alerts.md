@@ -30,13 +30,14 @@ Một tối vượt nhẹ thì chưa đáng gọi ai, vì thị trường hay gi
 
 Cách thứ hai bỏ qua ba lần giật mình và giữ lại những đợt kéo dài. Cái giá là biết muộn hơn hai tối, chấp nhận được vì thị trường đổi thì không có gì phải sửa gấp. Lỗi thì khác: nó kêu ngay tối đầu tiên.
 
-## Bảy cảnh báo
+## Tám cảnh báo
 
 Chúng hiện trên trang đầu của <http://grafana.localhost>. Bấm **View alert rule**, rồi **Runbook URL**, là tới đúng mục bên dưới. Ô **Critical alerts** là việc phải làm ngay, vì API đang trả lời sai hoặc không trả lời. Ô **Other alerts** là việc để xem khi rảnh.
 
 | Cảnh báo | Mức | Câu hỏi nó hỏi |
 |---|---|---|
 | [FeaturesTooOld](#featurestooold) | Critical | Đã qua một phiên mà chưa có feature của phiên đó? |
+| [StoreTablesDiffer](#storetablesdiffer) | Critical | Có ai ghi tay vào online store? |
 | [FeatureOutOfRange](#featureoutofrange) | Critical | Có feature nào xa đến mức chỉ có thể là lỗi? |
 | [FeatureStuck](#featurestuck) | Critical | Có feature nào giống nhau ở cả 30 mã? |
 | [MarketChanged](#marketchanged) | Other | Thị trường có khác thường kéo dài? |
@@ -64,6 +65,29 @@ Nên mỗi bộ feature có một **hạn dùng**, giống hộp sữa: nó còn
 1. Mở <http://workflows.localhost>, tìm lần chạy `daily` màu đỏ và đọc log của bước hỏng. Không có lần chạy nào thì máy đã tắt lúc 19:00.
 2. Sửa nguyên nhân theo bảng ở [mục 8 của sổ tay](commands.md#8-pipeline-hằng-ngày), trước 19:00 tối nay. Lần chạy đó sẽ làm phiên hôm nay và tự bù phiên bị thiếu.
 3. Từ giờ đến lúc đó, dự đoán của API là của phiên cũ. Câu trả lời có ghi ngày ở `session`.
+
+## StoreTablesDiffer
+
+**Nghĩa là:** ở phiên mới nhất, bảng `features` và bảng `predictions` không có cùng các mã. Pipeline luôn ghi hai bảng cùng một lúc, nên lệch nhau là có người đã ghi hoặc xóa bằng tay. API trả lời theo `features`, nên câu trả lời lúc này không đáng tin.
+
+**Làm gì:**
+
+1. Xem mỗi bảng có những phiên nào:
+
+   ```sh
+   kubectl -n prod exec online-store-1 -c postgres -- psql store -c \
+     "select session, count(f.symbol) as features, count(p.symbol) as predictions from features f full join predictions p using (symbol, session) group by session order by session desc limit 5"
+   ```
+2. Sửa theo điều bạn thấy:
+
+   | Bạn thấy | Làm gì |
+   |---|---|
+   | Một phiên có `features` mà `predictions` là 0 | Phiên đó không phải của pipeline. Xóa nó khỏi `features` |
+   | Một phiên có `predictions` nhiều hơn `features` | `features` bị xóa bớt. [Chép lại phiên đó từ R2](commands.md#11-tra-một-mã-trong-online-store) |
+3. Hỏi API vài mã, `session` trong câu trả lời phải là phiên giao dịch gần nhất đã có dự đoán.
+4. Tìm xem ai đã ghi. Không ai được ghi tay vào hai bảng này.
+
+`materialize` không tự sửa được trường hợp đầu: nó chỉ chép những phiên R2 có, và không xóa phiên nào mà R2 không có.
 
 ## FeatureOutOfRange
 
@@ -130,7 +154,7 @@ kubectl -n prod logs deployment/prediction-api --tail 50
 
 ## ModelNotMeasured
 
-**Nghĩa là:** một trong các con số mà sáu cảnh báo trên cần đã biến mất hơn 30 phút. Khi đó chúng không kêu được nữa, dù có chuyện.
+**Nghĩa là:** một trong các con số mà các cảnh báo trên cần đã biến mất hơn 30 phút. Khi đó chúng không kêu được nữa, dù có chuyện.
 
 **Làm gì:** có hai nơi cung cấp số liệu, xem nơi nào đang hỏng:
 
@@ -139,7 +163,7 @@ kubectl -n prod get pods
 kubectl -n prod logs online-store-1 -c postgres --tail 200 | grep -i metric
 ```
 
-`online-store-1` cho biết tuổi của feature và drift. `prediction-api` cho biết số câu hỏi và thời gian trả lời.
+`online-store-1` cho biết tuổi của feature, hai bảng có khớp nhau không, và drift. `prediction-api` cho biết số câu hỏi và thời gian trả lời.
 
 ## Khai báo ở đâu?
 
