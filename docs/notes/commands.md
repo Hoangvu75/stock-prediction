@@ -913,7 +913,7 @@ git restore src && rm -r /tmp/drift
 Chỉ `ret_60` bị báo, `far`, khoảng cách khoảng 74 trong khi giới hạn là 2,05. 15 feature còn lại không đổi.
 
 1. Không. Bước đó chỉ kiểm tra những điều luôn đúng, ví dụ RSI phải nằm trong 0 đến 100. Một `ret_60` bằng −39 vẫn là con số hợp lệ, chỉ là chưa ai từng thấy.
-2. Covid là thị trường đổi thật: data mới là thật, nên cho model học thêm là hợp lý. `ret_60` nhân 100 là lỗi của ta: train lại thì model sẽ học chính con số hỏng. Phải sửa code trước.
+2. Covid là thị trường đổi thật: data mới là thật, nên cho model học thêm là hợp lý. `ret_60` nhân 100 là lỗi của ta: train lại thì model sẽ học chính con số hỏng, và coi nó là bình thường. Phải sửa code trước. Chi tiết: [drift.md](drift.md#drift-thật-hay-là-lỗi).
 3. `usual` hết. Cả 10 năm đó cũng được tính bằng code hỏng nên cũng gấp 100 lần. Hai bên cùng sai thì lại giống nhau, y như câu 3 của bài 17.
 
 </details>

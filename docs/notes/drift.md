@@ -59,7 +59,14 @@ Hai trường hợp này cần hai cách xử lý ngược nhau, nên đây là 
 | Dấu hiệu | Vượt một chút, nhiều feature liên quan cùng đổi, và tin tức cũng nói vậy | Vượt rất xa, hoặc `flat`, thường chỉ một feature. Hay bắt đầu ngay sau khi đổi code |
 | Việc cần làm | Tin dự đoán ít hơn. Cân nhắc train lại để model học tình hình mới | **Sửa code hoặc dữ liệu.** Đừng train lại |
 
-Train lại khi feature đang lỗi là sai lầm nặng: model mới sẽ học chính dữ liệu hỏng.
+**Train lại chỉ sửa được một model đã cũ. Nó không sửa được một feature sai.**
+
+Cái bẫy là train lại khi feature đang lỗi có thể *trông như* đã sửa xong. Tôi thử với lỗi nhân 100: cả 10 năm cùng bị nhân 100, nên model mới quen với con số đó và lại đoán y như cũ. Nhưng con số sai giờ đã thành "bình thường". Đến ngày có người sửa code cho đúng:
+
+- dự đoán của BSR tụt từ +4,71% xuống +2,73%, không có lỗi nào hiện ra
+- chính `ret_60` **đúng** lại bị báo là khác thường
+
+Đó là khi may mắn. Với lỗi làm feature kẹt ở 0 thì thông tin mất hẳn, và model mới không còn gì để học từ feature đó.
 
 ## Vì sao phải cất một bản lúc train?
 
