@@ -365,12 +365,20 @@ Ghi chú: [notes/weekly-pipeline.md](notes/weekly-pipeline.md#đọc-pull-reques
 
 ### Phase 5: Giám sát và train lại
 
-- Hệ thống: latency, tỉ lệ lỗi, SLO, cảnh báo.
-- Dữ liệu: độ mới, thiếu mã, drift bằng Evidently.
-- Model: nhãn thật có sau 5 phiên, job hằng ngày ghép dự đoán với thực tế và tính metric.
-- Chép `prediction_log` sang R2 mỗi ngày. Hiện nó chỉ nằm trong PostgreSQL, là database không có backup.
-- Drift thì cảnh báo và train lại, model mới vẫn phải qua gate và PR.
-- **Xong khi:** bơm dữ liệu lệch vào thì có cảnh báo, pipeline train chạy và tạo PR.
+**Mục tiêu:** biết khi nào model không còn đáng tin, trước khi phải trả giá vì nó.
+
+| Phần | Làm gì | Trạng thái |
+|---|---|---|
+| 1. Chấm điểm dự đoán | Mỗi tối, phiên nào vừa có đáp án thì chấm, theo từng version. Trang Grafana cho thấy điểm và điểm đó đáng tin đến đâu | Đang làm |
+| 2. Giữ lại những gì API đã trả lời | Chép `prediction_log` sang R2, vì PostgreSQL không có backup. Kiểm tra API và pipeline có nói cùng một con số không | |
+| 3. Phát hiện drift | Evidently so dữ liệu mỗi ngày với dữ liệu lúc train | |
+| 4. Cảnh báo | Drift, dữ liệu cũ, API chậm hoặc lỗi. Cảnh báo nào cũng phải có việc để làm | |
+| 5. Train lại khi cần | Drift thì chạy pipeline train sớm, không chờ cuối tuần. Model mới vẫn phải qua gate và pull request | |
+| 6. Tập xử lý sự cố | Bạn chỉ nhận được triệu chứng, tự tìm nguyên nhân | |
+
+**Vì sao cần drift khi đã có điểm?** Điểm đến quá muộn. Đáp án của một dự đoán chỉ có sau 5 phiên, và đo trên 992 phiên của 2022–2025 thì phải gom khoảng 120 phiên, tức nửa năm, điểm mới bắt đầu đáng tin. Drift nhìn vào đầu vào, nên thấy được ngay trong ngày.
+
+**Xong khi:** bơm dữ liệu lệch vào thì có cảnh báo, pipeline train chạy và tạo pull request.
 
 ### Phase 6: Hardening
 
