@@ -24,7 +24,7 @@ from pyarrow.fs import (  # type: ignore[import-untyped]
 logger = logging.getLogger(__name__)
 
 # Held until commit, so two runs cannot delete and insert the same session at once
-_LOCK = 0x53504D54
+LOCK = 0x53504D54
 _INDEX = {"symbol", "date"}
 
 _TABLES = """
@@ -43,6 +43,8 @@ CREATE TABLE IF NOT EXISTS predictions (
     model_version integer NOT NULL,
     PRIMARY KEY (symbol, session)
 );
+-- To whoever may connect to the database, such as Grafana
+GRANT SELECT ON predictions TO PUBLIC;
 """
 
 
@@ -80,7 +82,7 @@ def materialize(source: str, connection: Connection[Any], session: date | None) 
     if session is not None and session not in available:
         raise MaterializeError(f"source has no session {session}")
     with connection.transaction():
-        connection.execute("SELECT pg_advisory_xact_lock(%s)", (_LOCK,))
+        connection.execute("SELECT pg_advisory_xact_lock(%s)", (LOCK,))
         connection.execute(_TABLES)
     loaded_already = {
         row[0] for row in connection.execute("SELECT DISTINCT session FROM predictions")
@@ -153,7 +155,7 @@ def _load(filesystem: FileSystem, root: str, connection: Connection[Any], day: d
         day, _records(predictions), _records(features), list(features.columns)
     )
     with connection.transaction():
-        connection.execute("SELECT pg_advisory_xact_lock(%s)", (_LOCK,))
+        connection.execute("SELECT pg_advisory_xact_lock(%s)", (LOCK,))
         connection.execute("DELETE FROM features WHERE session = %s", (day,))
         connection.execute("DELETE FROM predictions WHERE session = %s", (day,))
         with connection.cursor() as cursor:
