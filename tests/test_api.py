@@ -3,6 +3,7 @@ import logging
 from collections.abc import Callable, Iterator
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import httpx
 import mlflow
@@ -389,3 +390,99 @@ def test_healthz_answers_when_the_pool_cannot_connect(
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
     assert seen == []
+
+
+def _count(metrics: Any, status: str) -> float | None:
+    value = metrics.get_sample_value("api_requests_total", {"status": status})
+    return None if value is None else float(value)
+
+
+def test_prediction_calls_are_counted_by_status(
+    db: psycopg.Connection[tuple[object, ...]], pool: ConnectionPool, tmp_path: Path
+) -> None:
+    store(db, tmp_path, "2026-12-24", ["AAA", "BBB"])
+    store(db, tmp_path, "2026-12-25", ["AAA"])
+    model, _ = answering()
+    app = api.create_app(pool, model, MODEL)
+    with TestClient(app) as client:
+        ok = client.get("/predictions/AAA")
+        missing = client.get("/predictions/BBB")
+        refused = client.get("/predictions/BS-R")
+        health = client.get("/healthz")
+        unknown = client.get("/no-such-path")
+        docs = client.get("/docs")
+        metrics_path = client.get("/metrics")
+
+    assert ok.status_code == 200
+    assert missing.status_code == 404
+    assert refused.status_code == 422
+    assert health.status_code == 200
+    assert unknown.status_code == 404
+    assert docs.status_code == 200
+    assert metrics_path.status_code == 404
+    metrics = app.state.metrics
+    assert _count(metrics, "200") == 1
+    assert _count(metrics, "404") == 1
+    assert _count(metrics, "422") == 1
+    assert _count(metrics, "500") == 0
+    assert _count(metrics, "502") == 0
+    assert _count(metrics, "503") == 0
+    assert metrics.get_sample_value("api_request_seconds_count") == 3
+
+
+@pytest.mark.parametrize(
+    ("handler", "status"),
+    [
+        (_status(422, '{"detail": "bad"}'), "502"),
+        (_timeout, "503"),
+    ],
+)
+def test_a_bad_model_answer_is_counted(
+    db: psycopg.Connection[tuple[object, ...]],
+    pool: ConnectionPool,
+    tmp_path: Path,
+    handler: Callable[[httpx.Request], httpx.Response],
+    status: str,
+) -> None:
+    store(db, tmp_path, "2026-12-25", ["BSR"])
+    model = httpx.Client(transport=httpx.MockTransport(handler), base_url="http://model")
+    app = api.create_app(pool, model, MODEL)
+    with TestClient(app) as client:
+        response = client.get("/predictions/BSR")
+
+    assert response.status_code == int(status)
+    assert _count(app.state.metrics, status) == 1
+    assert app.state.metrics.get_sample_value("api_request_seconds_count") == 1
+
+
+def test_zero_status_series_exist_before_the_first_call(
+    pool: ConnectionPool,
+) -> None:
+    model, _ = answering()
+    metrics = api.create_app(pool, model, MODEL).state.metrics
+
+    for status in ("200", "404", "422", "500", "502", "503"):
+        assert _count(metrics, status) == 0
+
+
+def test_an_unhandled_exception_counts_as_500(
+    db: psycopg.Connection[tuple[object, ...]],
+    pool: ConnectionPool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store(db, tmp_path, "2026-12-25", ["BSR"])
+    model, _ = answering()
+
+    def boom(*_args: object, **_kwargs: object) -> tuple[float, int]:
+        raise RuntimeError("broken")
+
+    monkeypatch.setattr(api, "_ask", boom)
+    app = api.create_app(pool, model, MODEL)
+    with TestClient(app, raise_server_exceptions=False) as client:
+        response = client.get("/predictions/BSR")
+
+    assert response.status_code == 500
+    assert _count(app.state.metrics, "500") == 1
+    assert _count(app.state.metrics, "200") == 0
+    assert app.state.metrics.get_sample_value("api_request_seconds_count") == 1

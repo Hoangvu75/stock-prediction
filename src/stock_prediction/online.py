@@ -45,6 +45,11 @@ CREATE TABLE IF NOT EXISTS predictions (
 );
 -- To whoever may connect to the database, such as Grafana
 GRANT SELECT ON predictions TO PUBLIC;
+CREATE TABLE IF NOT EXISTS sessions (
+    session date PRIMARY KEY,
+    next_session date NOT NULL CHECK (next_session > session)
+);
+GRANT SELECT ON sessions TO PUBLIC;
 """
 
 
@@ -79,11 +84,18 @@ def session_features(filesystem: FileSystem, root: str, day: date) -> pd.DataFra
     return kept.reset_index(drop=True)
 
 
-def materialize(source: str, connection: Connection[Any], session: date | None) -> list[date]:
+def materialize(
+    source: str,
+    connection: Connection[Any],
+    session: date | None,
+    next_session: date | None = None,
+) -> list[date]:
     """Load the session asked for, then those the online store is missing.
 
     The connection must be in autocommit mode.
     """
+    if next_session is not None and (session is None or next_session <= session):
+        raise MaterializeError(f"next session {next_session} is not later than {session}")
     filesystem, root = open_source(source)
     available = _sessions(filesystem, root)
     if session is not None and session not in available:
@@ -104,7 +116,9 @@ def materialize(source: str, connection: Connection[Any], session: date | None) 
         return []
     loaded: list[date] = []
     for day in todo:
-        _load(filesystem, root, connection, day)
+        # Missing sessions are filled in without a next session of their own
+        following = next_session if day == session else None
+        _load(filesystem, root, connection, day, following)
         loaded.append(day)
     return loaded
 
@@ -153,7 +167,13 @@ def _sessions(filesystem: FileSystem, root: str) -> list[date]:
     return sorted(found)
 
 
-def _load(filesystem: FileSystem, root: str, connection: Connection[Any], day: date) -> None:
+def _load(
+    filesystem: FileSystem,
+    root: str,
+    connection: Connection[Any],
+    day: date,
+    next_session: date | None = None,
+) -> None:
     folder = f"{root}/{day.isoformat()}"
     predictions = read_table(filesystem, f"{folder}/predictions.parquet", day)
     # The file holds every earlier session; only this date is needed
@@ -181,6 +201,14 @@ def _load(filesystem: FileSystem, root: str, connection: Connection[Any], day: d
                     (symbol, day, prediction, version)
                     for symbol, prediction, version in prediction_rows
                 ],
+            )
+        if next_session is not None:
+            connection.execute(
+                """
+                INSERT INTO sessions (session, next_session) VALUES (%s, %s)
+                ON CONFLICT (session) DO UPDATE SET next_session = EXCLUDED.next_session
+                """,
+                (day, next_session),
             )
     versions = sorted({version for _, _, version in prediction_rows})
     label = "version" if len(versions) == 1 else "versions"

@@ -2,14 +2,16 @@
 
 import logging
 import math
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from datetime import date
+from time import perf_counter
 from typing import Annotated, Any
 
 import httpx
 import psycopg
-from fastapi import FastAPI, HTTPException, Path
+from fastapi import FastAPI, HTTPException, Path, Request, Response
+from prometheus_client import CollectorRegistry, Counter, Histogram
 from psycopg_pool import ConnectionPool, PoolTimeout
 from pydantic import BaseModel, Field
 
@@ -55,6 +57,8 @@ LEFT JOIN features AS held
 """
 
 Symbol = Annotated[str, Path(pattern=r"^[A-Za-z0-9]{1,10}$")]
+# The API waits on the database and the model; the long buckets catch a stall
+_SECONDS = (0.005, 0.01, 0.02, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10)
 
 
 class Prediction(BaseModel):
@@ -92,6 +96,23 @@ def connection_pool(kwargs: Mapping[str, object] | None = None) -> ConnectionPoo
 
 def create_app(pool: ConnectionPool, model: httpx.Client, model_name: str) -> FastAPI:
     """The pool and the client are given, so a test can bring its own."""
+    # Own registry: two apps can live in one process, as in the tests
+    metrics = CollectorRegistry()
+    requests = Counter(
+        "api_requests",
+        "Calls for a prediction by HTTP status",
+        ["status"],
+        registry=metrics,
+    )
+    seconds = Histogram(
+        "api_request_seconds",
+        "Seconds to answer a call for a prediction",
+        registry=metrics,
+        buckets=_SECONDS,
+    )
+    # Prometheus cannot see the first increase of a series that is born with a value
+    for status in ("200", "404", "422", "500", "502", "503"):
+        requests.labels(status=status)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -104,6 +125,24 @@ def create_app(pool: ConnectionPool, model: httpx.Client, model_name: str) -> Fa
             pool.close()
 
     app = FastAPI(title="VN30 predictions", lifespan=lifespan)
+    app.state.metrics = metrics
+
+    @app.middleware("http")
+    async def counted(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        if not request.url.path.startswith("/predictions/"):
+            return await call_next(request)
+        started = perf_counter()
+        try:
+            response = await call_next(request)
+        except Exception:
+            requests.labels(status="500").inc()
+            seconds.observe(perf_counter() - started)
+            raise
+        requests.labels(status=str(response.status_code)).inc()
+        seconds.observe(perf_counter() - started)
+        return response
 
     @app.get("/healthz")
     def healthz() -> dict[str, str]:
