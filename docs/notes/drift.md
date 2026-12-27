@@ -39,7 +39,27 @@ Cách làm ở đây: hỏi chính lịch sử. Tính khoảng cách cho **từn
 
 Nếu `ret_5` của cả 30 mã đều thành 0 thì khoảng cách lại nhỏ, vì 0 nằm ngay giữa các giá trị bình thường. Nên có thêm phép đo thứ hai: **30 mã có khác nhau không?** Nếu chúng giống nhau hơn hẳn mọi phiên từng thấy thì kết luận là `flat`.
 
-Hai phép đo này bắt được mọi lỗi nặng mà tôi thử: nhân 100, chia 100, về 0. Chúng **bỏ sót** lỗi nhẹ, ví dụ `range_20` chỉ còn một nửa, vì con số đó vẫn nằm trong khoảng bình thường. Chỉnh giới hạn chặt hơn thì bắt được, nhưng mỗi năm sẽ thêm nhiều tối báo nhầm.
+Hai phép đo này bắt được mọi lỗi nặng mà tôi thử: nhân 100, chia 100, về 0.
+
+## Lỗi mà drift không thấy
+
+Drift chỉ hỏi: *những giá trị này có lạ không?* Nó không hỏi: *những giá trị này có đúng không?* Một con số sai mà trông bình thường thì lọt qua. Đo trên tối 25/12:
+
+| Lỗi | Khoảng cách | Giới hạn | Kết luận |
+|---|---|---|---|
+| `ret_5` đúng | 0,98 | 3,04 | `usual` |
+| `ret_5` bị đảo dấu: giảm 4% thành tăng 4% | 0,84 | 3,04 | `usual` |
+| `range_20` chỉ còn một nửa | 1,18 | 2,76 | `usual` |
+
+Dòng thứ hai còn trông *bình thường hơn* bản đúng, vì một tuần tăng 4% cũng hay gặp như một tuần giảm 4%. Trong khi đó dự đoán của TCX tụt từ +1,74% xuống +0,53%, và không có gì báo lỗi.
+
+Chỉnh giới hạn chặt hơn không giải quyết được, chỉ thêm nhiều tối báo nhầm. Thứ bắt được lỗi này là test của `features.py`: nó tính tay vài con số rồi so. Vì vậy cần nhiều lớp, mỗi lớp thấy một loại lỗi:
+
+| Lớp | Thấy được | Biết khi nào |
+|---|---|---|
+| Test trong CI | Code tính sai so với cách tính đúng | Trước khi merge |
+| Drift | Giá trị khác hẳn những gì model đã học, dù code đúng | Ngay tối đó |
+| [Chấm điểm](scoring.md) | Model đoán kém, vì bất cứ lý do gì | Sau vài tháng |
 
 ## Drift thật hay là lỗi?
 
@@ -68,6 +88,18 @@ Cái bẫy là train lại khi feature đang lỗi có thể *trông như* đã 
 
 Đó là khi may mắn. Với lỗi làm feature kẹt ở 0 thì thông tin mất hẳn, và model mới không còn gì để học từ feature đó.
 
+## Bao nhiêu feature bị báo? Đó là manh mối
+
+Feature được tính nối tiếp nhau: từ giá ra `ret_5`, từ `ret_5` ra `excess_ret_5`. Lỗi ở càng gần đầu thì càng nhiều feature bị kéo theo. Tôi thử từng chỗ:
+
+| Lỗi nằm ở đâu | Số feature bị báo |
+|---|---|
+| Cuối `features.py`, nhân 100 riêng `ret_60` | 1 |
+| Đầu `features.py`, nhân 100 `ret_5` | 2: `ret_5` và `excess_ret_5` |
+| Giá của riêng phiên cuối bị nhân 10 | 14 trên 16 |
+
+Một feature: tìm ở đoạn code của chính nó. Gần như tất cả: tìm ở dữ liệu giá.
+
 ## Vì sao phải cất một bản lúc train?
 
 File `features.parquet` mỗi tối có đủ 10 năm lịch sử, nên trông như có thể lấy luôn nó làm mốc. Không được: nó được **tính lại từ đầu mỗi tối bằng code hiện tại**. Code sai thì cả 10 năm trong đó cũng sai theo, hai bên lại giống nhau, và kiểm tra báo `usual`.
@@ -84,6 +116,27 @@ Vì vậy `train` cất một bản data mà model đã học, tên `reference.p
 | **Session compared** | Phiên nào, và so với data của version nào: version đã dự đoán phiên đó, không phải `champion` hiện tại. Phiên không mới lên sau mỗi ngày giao dịch nghĩa là kiểm tra đã ngừng chạy |
 | **Do the features look like what the model learned?** | Từng feature, cái xa nhất ở trên cùng. Thanh đầy 100% là chạm giới hạn |
 
+## Nhìn bằng mắt: Evidently
+
+Grafana cho biết feature **nào** lạ. Muốn thấy nó lạ **như thế nào** thì mở <http://evidently.localhost>. Evidently là công cụ chuyên vẽ loại báo cáo này; mỗi tối pipeline gửi cho nó một báo cáo.
+
+1. Chọn `Features of every evening`, rồi `Reports`. Mỗi dòng là một phiên. Cột Metadata ghi version được so và các feature khác thường.
+2. Bấm `View`. Feature lạ nhất nằm trên cùng.
+3. Ở feature muốn xem, bấm `DATA DISTRIBUTION`, rồi bấm `perc`.
+
+Trục ngang là giá trị của feature. Mỗi cột cho biết bao nhiêu phần trăm giá trị rơi vào khoảng đó. **Xám** là data model đã học, **đỏ** là 30 mã của tối nay; hai cột đứng sát nhau là cùng một khoảng. Phải bấm `perc` vì xám có 75.593 giá trị còn đỏ chỉ có 30: đếm số lượng (`abs`) thì cột đỏ thấp tới mức không nhìn thấy.
+
+| Hình bạn thấy | Nghĩa là | Ví dụ |
+|---|---|---|
+| Đỏ dồn về một bên, nhưng chỗ đó vẫn có cột xám | Thị trường đang nghiêng về một phía. Model đã từng gặp | `rsi_14` tối 25/12: đỏ dồn ở 15 đến 45, xám trải từ 20 đến 80 |
+| Đỏ nằm ở chỗ không có xám | Giá trị chưa từng có | `ret_60` nhân 100: xám co lại thành một cột ở số 0, đỏ rải từ −40 đến 14 |
+| Đỏ chỉ có một cột | Cả 30 mã cùng một giá trị. Đúng với `market_ret_1`, `market_ret_5`, `market_ret_20`, vì đó là con số chung của thị trường. Feature khác thì là hỏng | |
+
+Hai điều dễ hiểu nhầm trên trang này:
+
+- Hình hiện ra đầu tiên, `DATA DRIFT`, vẽ giá trị theo thứ tự dòng. Ở đây đó chỉ là thứ tự các mã, nên bỏ qua.
+- `Data drift not detected` chỉ xét khoảng cách, với đúng giới hạn của ta. Feature bị kẹt (`flat`) vẫn hiện câu đó. Muốn biết thì đọc cột Metadata hoặc Grafana.
+
 ## Khác gì với hai phép kiểm tra kia
 
 | Câu hỏi | Phép kiểm tra | Biết khi nào |
@@ -94,4 +147,4 @@ Vì vậy `train` cất một bản data mà model đã học, tên `reference.p
 
 Drift **không** nói model đoán sai. Nó chỉ nói model đang bị hỏi những điều khác với cái nó đã học. Ngược lại, không có drift cũng không bảo đảm model đoán đúng.
 
-Tự thử: [bài 18 của sổ tay](commands.md#tự-thực-hành). Code: [drift.py](../../src/stock_prediction/drift.py).
+Tự thử: [bài 18 và 19 của sổ tay](commands.md#tự-thực-hành). Code: [drift.py](../../src/stock_prediction/drift.py), [drift_report.py](../../reports/drift_report.py).

@@ -1,6 +1,6 @@
 # Stock Prediction MLOps: kế hoạch
 
-Cập nhật: 2026-12-27. Trạng thái: **xong Phase 4, tiếp theo là Phase 5**. Xem [bảng tiến độ](#đang-ở-đâu).
+Cập nhật: 2026-12-27. Trạng thái: **đang làm Phase 5, xong 3 trên 6 phần**. Xem [bảng tiến độ](#đang-ở-đâu).
 
 ## 1. Mục tiêu
 
@@ -371,7 +371,7 @@ Ghi chú: [notes/weekly-pipeline.md](notes/weekly-pipeline.md#đọc-pull-reques
 |---|---|---|
 | 1. Chấm điểm dự đoán | Mỗi tối, phiên nào vừa có đáp án thì chấm, theo từng version. Trang Grafana cho thấy điểm và điểm đó đáng tin đến đâu | ✅ |
 | 2. Giữ lại những gì API đã trả lời | Chép `prediction_log` sang R2, vì PostgreSQL không có backup. Kiểm tra API và pipeline có nói cùng một con số không | ✅ |
-| 3. Phát hiện drift | So feature mỗi tối với dữ liệu mà model đã học. Còn lại: báo cáo Evidently để xem kỹ từng feature | Đang làm |
+| 3. Phát hiện drift | So feature mỗi tối với dữ liệu mà model đã học, và vẽ báo cáo Evidently để xem kỹ từng feature | ✅ |
 | 4. Cảnh báo | Drift, dữ liệu cũ, API chậm hoặc lỗi. Cảnh báo nào cũng phải có việc để làm | |
 | 5. Train lại khi cần | Drift thì chạy pipeline train sớm, không chờ cuối tuần. Model mới vẫn phải qua gate và pull request | |
 | 6. Tập xử lý sự cố | Bạn chỉ nhận được triệu chứng, tự tìm nguyên nhân | |
@@ -400,7 +400,8 @@ Ghi chú: [notes/skew.md](notes/skew.md).
 - `train` cất bản data đã học (`reference.parquet`) cạnh model trong MLflow. Mốc so sánh phải là bản đã cất: tính lại lịch sử bằng code đang lỗi thì hai bên cùng sai và lại khớp nhau.
 - Bước `check-drift` đo khoảng cách Wasserstein của từng feature mỗi tối. Giới hạn lấy từ chính các phiên đã học, vì ngưỡng mặc định của Evidently báo động 246 trên 246 tối.
 - Drift chỉ báo tin, không làm pipeline dừng lại.
-- Con số hằng tối do code của project tính, không phải Evidently: bản mới nhất của Evidently (0.7.23) chưa chạy được với pandas 3.1. Evidently sẽ chạy riêng để vẽ báo cáo.
+- Con số hằng tối do code của project tính, không phải Evidently: bản mới nhất của Evidently (0.7.23) chưa chạy được với pandas 3.1. Evidently chạy trong image riêng (`reports/`), chỉ để vẽ báo cáo với đúng giới hạn của ta: <http://evidently.localhost>.
+- Phép kiểm tra không thấy con số sai mà trông bình thường, ví dụ một feature bị đảo dấu. Việc đó là của test.
 
 Ghi chú: [notes/drift.md](notes/drift.md).
 
@@ -495,3 +496,4 @@ Ghi chú: [notes/drift.md](notes/drift.md).
 - 2026-12-27: Phase 4, phần 6, và hết Phase 4. Pipeline hằng tuần chạy trên cluster, ra version 8, tự mở pull request và tự đóng pull request của version 7. Thử bằng chính key của GitHub App: merge, tự duyệt, ghi vào `main`, tắt luật đều bị GitHub từ chối. Đổi image trong lúc gọi liên tục: 1240/1240 lượt được trả lời. Đo 59 cặp model cách nhau một tuần: thứ tự xếp hạng thường giống nhau 0,98, dưới 0,8 chỉ 1 trên 20 tuần.
 - 2026-12-27: Phase 5, phần 1. Bước `score` chấm dự đoán khi đã có giá thật. Cho nó chấm lại 992 phiên của 2022–2025 thì `rank_ic` trùng tuyệt đối với `evaluate` (0,041709). Đo được vì sao phải kiên nhẫn: model vẫn tốt mà trung bình 20 phiên ra số âm tới 37% số lần, 120 phiên còn 10%. Grafana đọc database bằng tài khoản riêng, chỉ xem được dự đoán và điểm. Phiên đầu tiên có đáp án là 25/12, vào tối 04/01/2027.
 - 2026-12-27: Phase 5, phần 2. Những gì API trả lời được chép sang R2 mỗi tối, và từng câu được tính lại để so với pipeline. Chạy trên 3156 câu thật thì tìm ra đúng một câu sai: FPT, +2,57% thay vì +0,43%, là câu API trả lời trong lúc làm bài 12. Tài khoản của pipeline chỉ đọc được bảng log, không sửa được.
+- 2026-12-27: Phase 5, phần 3. Mỗi tối feature được so với bản data mà model đã học, cất lúc train. Giới hạn lấy từ 2676 phiên cũ: 30 phiên vượt trong 10 năm, gần một nửa là Covid, đều chỉ 1,0 đến 1,2 lần; lỗi nhân 100 thì vượt 36 lần. Trang Evidently vẽ từng feature. Tìm ra chỗ mù khi thử: đảo dấu `ret_5` thì không feature nào bị báo, chỉ test bắt được. Đổi image trong lúc gọi liên tục: 462/462 lượt được trả lời.

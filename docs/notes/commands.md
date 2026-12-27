@@ -422,19 +422,22 @@ Cùng trang <http://grafana.localhost/d/model>, ô **Unusual features**. Bình t
 | Vượt giới hạn một chút (tới khoảng 1,2 lần), vài feature liên quan | Thị trường biến động thật | Xem tin tức. Tin dự đoán ít hơn, cân nhắc train lại |
 | Vượt rất xa, hoặc `the same for all stocks` | Lỗi trong code hoặc dữ liệu | Tìm xem vừa đổi gì, sửa, rồi chạy lại phiên đó. **Không train lại** |
 
+Muốn thấy nó lạ như thế nào thì mở báo cáo của phiên đó trên <http://evidently.localhost>: `Features of every evening`, `Reports`, `View`, rồi ở feature cần xem bấm `DATA DISTRIBUTION` và `perc`. Xám là data đã học, đỏ là tối nay. Cách đọc hình: [drift.md](drift.md#nhìn-bằng-mắt-evidently).
+
 Khi sửa `features.py`, hãy kiểm tra ngay trên máy trước khi đẩy lên:
 
 ```sh
+uv run pytest tests/test_features.py
 uv run stock-prediction features --output-dir /tmp/drift
 uv run stock-prediction check-drift --features-dir /tmp/drift
 ```
 
-Lệnh thứ hai so phiên mới nhất với data mà `champion` đã học. Nó không ghi gì cả. Nếu bạn cố ý đổi ý nghĩa của một feature thì nó sẽ báo `far`, và như vậy là đúng: model hiện tại không hiểu feature mới, phải train version mới trước.
+Test bắt lỗi tính sai. `check-drift` so phiên mới nhất với data mà `champion` đã học, và không ghi gì cả. Nếu bạn cố ý đổi ý nghĩa của một feature thì nó sẽ báo `far`, và như vậy là đúng: model hiện tại không hiểu feature mới, phải train version mới trước.
 
-Muốn chạy lại phép kiểm tra của tối nay trên cluster:
+Muốn chạy lại phép kiểm tra của tối nay trên cluster, và vẽ lại báo cáo:
 
 ```sh
-argo -n pipeline submit --from workflowtemplate/daily --entrypoint check-drift -p session=2026-12-25 --watch
+argo -n pipeline submit --from workflowtemplate/daily --entrypoint drift -p session=2026-12-25 --watch
 argo -n pipeline logs @latest | grep stock_prediction
 ```
 
@@ -915,6 +918,52 @@ Chỉ `ret_60` bị báo, `far`, khoảng cách khoảng 74 trong khi giới h�
 1. Không. Bước đó chỉ kiểm tra những điều luôn đúng, ví dụ RSI phải nằm trong 0 đến 100. Một `ret_60` bằng −39 vẫn là con số hợp lệ, chỉ là chưa ai từng thấy.
 2. Covid là thị trường đổi thật: data mới là thật, nên cho model học thêm là hợp lý. `ret_60` nhân 100 là lỗi của ta: train lại thì model sẽ học chính con số hỏng, và coi nó là bình thường. Phải sửa code trước. Chi tiết: [drift.md](drift.md#drift-thật-hay-là-lỗi).
 3. `usual` hết. Cả 10 năm đó cũng được tính bằng code hỏng nên cũng gấp 100 lần. Hai bên cùng sai thì lại giống nhau, y như câu 3 của bài 17.
+
+</details>
+
+**Bài 19. Con số bình thường, dữ liệu sai.** Đọc [Nhìn bằng mắt](drift.md#nhìn-bằng-mắt-evidently) trước. Bài này cho thấy chỗ mù của bài 18.
+
+**Bước 1.** Xem một tối thật. Mở <http://evidently.localhost>, chọn `Features of every evening`, `Reports`, rồi `View` ở dòng `2026-12-25`. Với `rsi_14` và `market_ret_5`: bấm `DATA DISTRIBUTION`, bấm `perc`, nhìn đỏ so với xám.
+
+**Bước 2.** Gây một lỗi khác: đảo dấu `ret_5`, để mã giảm trông như tăng.
+
+```sh
+sed -i 's|^    features\["day_of_week"\]|    features["ret_5"] *= -1\n&|' src/stock_prediction/features.py
+git diff src
+uv run stock-prediction features --output-dir /tmp/drift
+```
+
+**Bước 3.** Đoán trước xem `ret_5` có bị báo không, rồi kiểm tra và vẽ báo cáo của bản hỏng:
+
+```sh
+uv run stock-prediction check-drift --features-dir /tmp/drift --export /tmp/drift/export
+IMAGE=$(kubectl -n pipeline get deployment evidently -o jsonpath='{.spec.template.spec.containers[0].image}')
+docker run --rm -u $(id -u) -v /tmp/drift:/data $IMAGE /data/export --html /data/report.html
+explorer.exe $(wslpath -w /tmp/drift/report.html)
+```
+
+Trong trang vừa mở, xem hình `perc` của `ret_5` và của `market_ret_5`.
+
+**Bước 4.** Chạy test của code đang hỏng, rồi dọn dẹp:
+
+```sh
+uv run pytest tests/test_features.py
+git restore src && rm -r /tmp/drift
+```
+
+1. Ở bước 1, hình `rsi_14` nói gì về thị trường tối đó? Đây có phải là lỗi không?
+2. Ở bước 1, `market_ret_5` chỉ có một cột đỏ. Có phải là hỏng không?
+3. Ở bước 3, `check-drift` báo gì về `ret_5`? Nhìn hai hình `ret_5` và `market_ret_5` cạnh nhau, có gì vô lý?
+4. Nếu lỗi này lên được cluster thì trong các lớp test, drift và chấm điểm, lớp nào thấy nó đầu tiên?
+
+Đạt khi: trả lời được câu 3 và câu 4.
+
+<details><summary>Đáp án</summary>
+
+1. Đỏ dồn về phía thấp: phần lớn mã vừa bị bán mạnh. Không phải lỗi, vì chỗ đó vẫn có cột xám, tức là model đã gặp nhiều lần. Grafana cũng báo `usual`.
+2. Không. Đó là mức thay đổi của cả thị trường, nên 30 mã có chung một con số, khoảng −4,8%.
+3. `usual`, 0 feature bị báo. Nhưng cả thị trường giảm 4,8% trong 5 phiên, mà `ret_5` lại cho thấy phần lớn các mã *tăng*. Hai điều đó không thể cùng đúng. Drift không thấy, vì tăng 4% trong một tuần là con số rất bình thường; nó xét từng feature riêng, không so feature này với feature kia.
+4. Test, ngay trước khi merge: `test_hand_computed_values` trượt. Lọt qua đó thì drift không thấy, và phải vài tháng sau điểm mới tụt đủ rõ.
 
 </details>
 
