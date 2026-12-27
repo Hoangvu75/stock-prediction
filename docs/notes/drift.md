@@ -126,9 +126,16 @@ Grafana cho biết feature **nào** lạ. Muốn thấy nó lạ **như thế n�
 
 Trục ngang là giá trị của feature. Mỗi cột cho biết bao nhiêu phần trăm giá trị rơi vào khoảng đó. **Xám** là data model đã học, **đỏ** là 30 mã của tối nay; hai cột đứng sát nhau là cùng một khoảng. Phải bấm `perc` vì xám có 75.593 giá trị còn đỏ chỉ có 30: đếm số lượng (`abs`) thì cột đỏ thấp tới mức không nhìn thấy.
 
+Ví dụ với `rsi_14` tối 25/12. RSI cho biết trong 14 phiên gần nhất, phần tăng chiếm bao nhiêu trong tổng biến động: 50 là tăng giảm ngang nhau, dưới 50 là giảm nhiều hơn.
+
+- Cột đỏ cao nhất là 20%: 6 trên 30 mã có RSI từ 21 đến 26 (TCX, ACB, BSR, HPG, MBB, VPB).
+- Cột xám cạnh nó khoảng 4%: trong 10 năm, cứ 100 giá trị thì chỉ khoảng 4 giá trị rơi vào khoảng đó.
+- Tối đó 28 trên 30 mã có RSI dưới 50. Bình thường chỉ khoảng một nửa. Vì vậy đỏ dồn về bên trái: **gần như mọi mã cùng giảm**.
+- Model vẫn từng gặp cảnh này: khoảng 100 tối trong 10 năm cũng như vậy. Nên kết luận vẫn là `usual`.
+
 | Hình bạn thấy | Nghĩa là | Ví dụ |
 |---|---|---|
-| Đỏ dồn về một bên, nhưng chỗ đó vẫn có cột xám | Thị trường đang nghiêng về một phía. Model đã từng gặp | `rsi_14` tối 25/12: đỏ dồn ở 15 đến 45, xám trải từ 20 đến 80 |
+| Đỏ dồn về một bên, nhưng chỗ đó vẫn có cột xám | Phần lớn các mã đang cùng giảm, hoặc cùng tăng. Model đã từng gặp | `rsi_14` ở trên |
 | Đỏ nằm ở chỗ không có xám | Giá trị chưa từng có | `ret_60` nhân 100: xám co lại thành một cột ở số 0, đỏ rải từ −40 đến 14 |
 | Đỏ chỉ có một cột | Cả 30 mã cùng một giá trị. Đúng với `market_ret_1`, `market_ret_5`, `market_ret_20`, vì đó là con số chung của thị trường. Feature khác thì là hỏng | |
 
