@@ -1,7 +1,7 @@
 import json
 import logging
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import date, datetime, tzinfo
 from pathlib import Path
 
@@ -675,6 +675,92 @@ def test_score_logs_the_session_and_exits_zero(
     assert (
         "mean rank_ic of 1 session: +0.50. Below 120 sessions this is mostly luck." in caplog.text
     )
+
+
+@pytest.fixture
+def api_schema(db: object) -> Iterator[object]:
+    import psycopg
+
+    from stock_prediction import api
+
+    connection = db
+    assert isinstance(connection, psycopg.Connection)
+    schema = connection.execute("SELECT current_schema()").fetchone()
+    assert schema is not None and isinstance(schema[0], str)
+    connection.execute("CREATE SCHEMA api")
+    connection.execute("SET search_path TO api")
+    connection.execute(api._LOG)
+    connection.execute(
+        """
+        INSERT INTO prediction_log (answered_at, symbol, session, prediction, model_version)
+        VALUES ('2026-12-26 10:00:00+00', 'AAA', '2026-12-25', 0.01, 5)
+        """
+    )
+    try:
+        yield connection
+    finally:
+        connection.execute("DROP SCHEMA api CASCADE")
+        connection.execute(
+            psycopg.sql.SQL("SET search_path TO {}").format(psycopg.sql.Identifier(schema[0]))
+        )
+
+
+def test_save_answers_and_check_answers_run_once(
+    api_schema: object,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    import psycopg
+
+    from tests.test_online import write_session
+
+    caplog.set_level(logging.INFO)
+    connection = api_schema
+    assert isinstance(connection, psycopg.Connection)
+    write_session(tmp_path, "2026-12-25", ["AAA"])
+    monkeypatch.setattr(psycopg, "connect", lambda **kwargs: HeldConnection(connection))
+    monkeypatch.setattr(
+        "stock_prediction.registry.predict_with",
+        lambda version, features: features[["date", "symbol"]].assign(
+            prediction=0.01, model_version=version
+        ),
+    )
+    destination = tmp_path / "answers"
+    monkeypatch.setattr("sys.argv", ["prog", "save-answers", "--to", str(destination)])
+    cli.main()
+    saved = pd.read_parquet(destination / "2026-12-26.parquet")
+    assert list(saved["symbol"]) == ["AAA"]
+    assert list(saved["prediction"]) == [0.01]
+    assert "2026-12-26: 1 new answers, 1 in the file" in caplog.text
+
+    monkeypatch.setattr("sys.argv", ["prog", "check-answers", "--source", str(tmp_path)])
+    cli.main()
+    row = connection.execute(
+        "SELECT symbol, answers, different, expected FROM answer_checks"
+    ).fetchone()
+    assert row == ("AAA", 1, 0, 0.01)
+    assert "2026-12-25  version 5  1 answers, all as the pipeline computes" in caplog.text
+
+
+def test_save_answers_and_check_answers_exit_on_a_wrong_url(
+    api_schema: object, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    import psycopg
+
+    connection = api_schema
+    assert isinstance(connection, psycopg.Connection)
+    monkeypatch.setattr(psycopg, "connect", lambda **kwargs: HeldConnection(connection))
+    monkeypatch.setattr("sys.argv", ["prog", "save-answers", "--to", "ftp://example"])
+    with pytest.raises(SystemExit) as save_exit:
+        cli.main()
+    assert save_exit.value.code == 1
+    assert "source must be s3:// or a folder, not ftp://example" in caplog.text
+
+    monkeypatch.setattr("sys.argv", ["prog", "check-answers", "--source", "ftp://example"])
+    with pytest.raises(SystemExit) as check_exit:
+        cli.main()
+    assert check_exit.value.code == 1
 
 
 def test_materialize_requires_a_source(monkeypatch: pytest.MonkeyPatch) -> None:

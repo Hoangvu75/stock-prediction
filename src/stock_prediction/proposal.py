@@ -100,6 +100,10 @@ def _changed(files: list[str] | None) -> str:
     ]
     if not kept:
         return "Only the prices it learned from. The code is the same."
+    # uv.lock and params.yaml would otherwise hide behind the files in src/
+    kept = [name for name in kept if not name.startswith("src/")] + [
+        name for name in kept if name.startswith("src/")
+    ]
     lines = [f"- `{name}`" for name in kept[:_SHOWN]]
     if len(kept) > _SHOWN:
         lines.append(f"- and {len(kept) - _SHOWN} more")
@@ -122,6 +126,12 @@ def _better(champion: int, version: int, old: float | None, new: float | None) -
     )
 
 
+# Of 59 pairs of models a week apart, the median rank correlation is 0.98; about one pair in
+# six is under 0.9, and about one in twenty is under 0.8.
+_NEARLY = 0.9
+_PARTLY = 0.8
+
+
 def _agree(champion: int, version: int, old: pd.DataFrame, new: pd.DataFrame) -> str:
     left = old.set_index("symbol")["prediction"]
     right = new.set_index("symbol")["prediction"]
@@ -136,12 +146,13 @@ def _agree(champion: int, version: int, old: pd.DataFrame, new: pd.DataFrame) ->
         return f"The rankings cannot be compared: every prediction of version {same} is the same."
     corr = float(aligned["champion"].rank().corr(aligned["version"].rank()))
     score, count = f"{corr:.2f}", len(aligned)
-    if corr >= 0.9:
+    if corr >= _NEARLY:
         return f"They rank the {count} stocks almost alike ({score} of 1)."
-    if corr >= 0.5:
+    if corr >= _PARTLY:
         return f"They rank the {count} stocks partly alike ({score} of 1)."
     return (
-        f"They rank the {count} stocks differently ({score} of 1). Find out why before you merge."
+        f"They rank the {count} stocks differently ({score} of 1). Models one week apart "
+        "are rarely this far apart, so find out why before you merge."
     )
 
 

@@ -54,22 +54,29 @@ class MaterializeError(Exception):
 
 def latest_features(source: str) -> tuple[date, pd.DataFrame]:
     """Features of the latest session, only for the symbols that session predicted."""
-    filesystem, root = _filesystem(source)
+    filesystem, root = open_source(source)
     available = _sessions(filesystem, root)
     if not available:
         raise MaterializeError(f"source {root} has no session")
     day = available[-1]
+    return day, session_features(filesystem, root, day)
+
+
+def session_features(filesystem: FileSystem, root: str, day: date) -> pd.DataFrame:
+    """Features of one session, only for the symbols that session predicted."""
     folder = f"{root}/{day.isoformat()}"
-    predictions = _table(filesystem, f"{folder}/predictions.parquet", day)
+    predictions = read_table(filesystem, f"{folder}/predictions.parquet", day)
     # The file holds every earlier session; only this date is needed
-    features = _table(filesystem, f"{folder}/features.parquet", day, filters=[("date", "==", day)])
+    features = read_table(
+        filesystem, f"{folder}/features.parquet", day, filters=[("date", "==", day)]
+    )
     predicted = [str(symbol) for symbol in predictions["symbol"]]
     if not predicted:
         raise MaterializeError(f"{day}: no symbols")
     _require_features(day, predicted, [str(symbol) for symbol in features["symbol"]])
     names = ["symbol", "date", *[name for name in features.columns if name not in _INDEX]]
     kept = features.loc[features["symbol"].astype(str).isin(predicted), names]
-    return day, kept.reset_index(drop=True)
+    return kept.reset_index(drop=True)
 
 
 def materialize(source: str, connection: Connection[Any], session: date | None) -> list[date]:
@@ -77,7 +84,7 @@ def materialize(source: str, connection: Connection[Any], session: date | None) 
 
     The connection must be in autocommit mode.
     """
-    filesystem, root = _filesystem(source)
+    filesystem, root = open_source(source)
     available = _sessions(filesystem, root)
     if session is not None and session not in available:
         raise MaterializeError(f"source has no session {session}")
@@ -102,7 +109,7 @@ def materialize(source: str, connection: Connection[Any], session: date | None) 
     return loaded
 
 
-def _filesystem(source: str) -> tuple[FileSystem, str]:
+def open_source(source: str) -> tuple[FileSystem, str]:
     if source.startswith("s3://"):
         parsed = urlparse(source)
         endpoint = os.environ.get("AWS_ENDPOINT_URL_S3")
@@ -148,9 +155,11 @@ def _sessions(filesystem: FileSystem, root: str) -> list[date]:
 
 def _load(filesystem: FileSystem, root: str, connection: Connection[Any], day: date) -> None:
     folder = f"{root}/{day.isoformat()}"
-    predictions = _table(filesystem, f"{folder}/predictions.parquet", day)
+    predictions = read_table(filesystem, f"{folder}/predictions.parquet", day)
     # The file holds every earlier session; only this date is needed
-    features = _table(filesystem, f"{folder}/features.parquet", day, filters=[("date", "==", day)])
+    features = read_table(
+        filesystem, f"{folder}/features.parquet", day, filters=[("date", "==", day)]
+    )
     feature_rows, prediction_rows = _checked(
         day, _records(predictions), _records(features), list(features.columns)
     )
@@ -179,7 +188,7 @@ def _load(filesystem: FileSystem, root: str, connection: Connection[Any], day: d
     logger.info("%s: %d symbols, %s %s", day, len(prediction_rows), label, shown)
 
 
-def _table(
+def read_table(
     filesystem: FileSystem,
     path: str,
     day: date,

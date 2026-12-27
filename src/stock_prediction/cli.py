@@ -519,6 +519,34 @@ def score_predictions(args: argparse.Namespace) -> None:
         score_store(args.features_dir, connection)
 
 
+def save_answers(args: argparse.Namespace) -> None:
+    import psycopg
+
+    from stock_prediction.answers import save
+    from stock_prediction.online import MaterializeError
+
+    try:
+        with psycopg.connect(autocommit=True) as connection:
+            save(args.to, connection)
+    except MaterializeError as error:
+        logger.error("%s", error)
+        raise SystemExit(1) from None
+
+
+def check_answers(args: argparse.Namespace) -> None:
+    import psycopg
+
+    from stock_prediction.answers import check
+    from stock_prediction.online import MaterializeError
+
+    try:
+        with psycopg.connect(autocommit=True) as connection:
+            check(args.source, connection)
+    except MaterializeError as error:
+        logger.error("%s", error)
+        raise SystemExit(1) from None
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="stock-prediction")
     commands = parser.add_subparsers(required=True)
@@ -693,6 +721,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
     command.add_argument("--features-dir", type=Path, default=Path("data/features"))
     command.set_defaults(run=score_predictions)
+
+    command = commands.add_parser(
+        "save-answers", help="copy what the API answered from PostgreSQL to object storage"
+    )
+    command.add_argument("--to", required=True, help="s3:// or a folder")
+    command.set_defaults(run=save_answers)
+
+    command = commands.add_parser(
+        "check-answers", help="compute every answer of the API again and compare"
+    )
+    command.add_argument("--source", required=True, help="s3:// or a folder of sessions")
+    command.set_defaults(run=check_answers)
     return parser
 
 

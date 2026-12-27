@@ -655,8 +655,11 @@ def test_review_agreement_for_equal_and_different_models(
 
     monkeypatch.setattr(registry, "predict_with", flipped)
     different = proposal.review(other, latest(data))
-    assert "differently" in different
-    assert "Find out why before you merge." in different
+    assert "They rank the 3 stocks differently" in different
+    assert (
+        "Models one week apart are rarely this far apart, so find out why before you merge."
+        in different
+    )
     assert latest(data)["symbol"].nunique() == 3
 
 
@@ -682,6 +685,39 @@ def test_review_lists_at_most_ten_changed_files(
     monkeypatch.setattr(proposal, "changed_files", lambda *_args, **_kwargs: None)
     missing = proposal.review(version, latest(data))
     assert "Could not compare the code." in missing
+
+
+@pytest.mark.usefixtures("code_state")
+def test_review_shows_uv_lock_when_src_has_many_files(
+    data: pd.DataFrame, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    champion = register_lightgbm(data)
+    version = other_lightgbm(data)
+    registry.promote(champion, skip_gate=True)
+    tag_commit(champion, "aaa111")
+    tag_commit(version, "bbb222")
+    files = ["uv.lock", *[f"src/file_{index}.py" for index in range(13)]]
+    monkeypatch.setattr(proposal, "changed_files", lambda *_args, **_kwargs: files)
+
+    text = proposal.review(version, latest(data))
+
+    assert "`uv.lock`" in text
+    assert "`src/file_0.py`" in text
+    assert "`src/file_8.py`" in text
+    assert "src/file_9.py" not in text
+    assert "and 4 more" in text
+
+
+def test_agree_of_0_7_says_differently() -> None:
+    old = pd.DataFrame({"symbol": list("ABCDE"), "prediction": [1.0, 2.0, 3.0, 4.0, 5.0]})
+    new = pd.DataFrame({"symbol": list("ABCDE"), "prediction": [2.0, 3.0, 1.0, 4.0, 5.0]})
+
+    text = proposal._agree(1, 2, old, new)
+
+    assert text == (
+        "They rank the 5 stocks differently (0.70 of 1). Models one week apart "
+        "are rarely this far apart, so find out why before you merge."
+    )
 
 
 @pytest.mark.usefixtures("code_state")

@@ -345,6 +345,38 @@ def test_the_version_comes_from_the_same_response_as_the_prediction(
     assert logged(db) == [("BSR", SESSION, 0.01, 1), ("BSR", SESSION, 0.02, 2)]
 
 
+def test_the_owner_may_read_the_log_and_public_may_not(
+    db: psycopg.Connection[tuple[object, ...]],
+) -> None:
+    api._prepare(db)
+    owner = db.execute(
+        "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = current_database()"
+    ).fetchone()
+    assert owner is not None and isinstance(owner[0], str)
+    relacl = db.execute(
+        """
+        SELECT relacl FROM pg_class
+        WHERE relname = 'prediction_log'
+          AND relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema())
+        """
+    ).fetchone()
+    nspacl = db.execute(
+        "SELECT nspacl FROM pg_namespace WHERE nspname = current_schema()"
+    ).fetchone()
+    assert relacl is not None and nspacl is not None
+    table_acl, schema_acl = relacl[0], nspacl[0]
+    assert table_acl is None or isinstance(table_acl, list)
+    assert schema_acl is None or isinstance(schema_acl, list)
+    table = [] if table_acl is None else [str(item) for item in table_acl]
+    namespace = [] if schema_acl is None else [str(item) for item in schema_acl]
+    table_owner = [item for item in table if item.startswith(f"{owner[0]}=")]
+    schema_owner = [item for item in namespace if item.startswith(f"{owner[0]}=")]
+    assert table_owner and "r" in table_owner[0].split("=")[1].split("/")[0]
+    assert schema_owner and "U" in schema_owner[0].split("=")[1].split("/")[0]
+    assert not any(item.startswith("=") for item in table)
+    assert not any(item.startswith("=") for item in namespace)
+
+
 def test_healthz_answers_when_the_pool_cannot_connect(
     db: psycopg.Connection[tuple[object, ...]], pool: ConnectionPool, tmp_path: Path
 ) -> None:
