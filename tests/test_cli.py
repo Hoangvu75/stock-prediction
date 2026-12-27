@@ -834,6 +834,42 @@ def test_check_staging_checks_every_version_and_names_the_one_that_failed(
     assert f"version {second} has not passed in staging" in caplog.text
 
 
+def test_propose_dry_run_needs_no_app_credentials(
+    ready: tuple[int, str, TestClient],
+    data: pd.DataFrame,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO)
+    version, _, _ = ready
+    data[["symbol", "date", *FEATURES]].to_parquet(tmp_path / "features.parquet")
+    (tmp_path / "universe.yaml").write_text(
+        "index: TEST\nsize: 3\nbase:\n  effective_from: 2025-01-01\n  symbols: [AAA, BBB, CCC]\n",
+        encoding="utf-8",
+    )
+    monkeypatch.delenv("GITHUB_APP_ID", raising=False)
+    monkeypatch.delenv("GITHUB_APP_PRIVATE_KEY", raising=False)
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "prog",
+            "propose",
+            "--version",
+            str(version),
+            "--features-dir",
+            str(tmp_path),
+            "--universe",
+            str(tmp_path / "universe.yaml"),
+            "--dry-run",
+        ],
+    )
+
+    cli.main()
+
+    assert f"Version {version} passed the gate." in caplog.text
+
+
 def test_promote_of_the_champion_asks_the_server_nothing(
     ready: tuple[int, str, TestClient],
     monkeypatch: pytest.MonkeyPatch,
