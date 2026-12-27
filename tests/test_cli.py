@@ -611,6 +611,72 @@ def test_api_requires_model_url_and_name(monkeypatch: pytest.MonkeyPatch, argv: 
     assert exit_info.value.code == 2
 
 
+class HeldConnection:
+    """Hand the test connection to the CLI without closing it afterwards."""
+
+    def __init__(self, connection: object) -> None:
+        self.connection = connection
+
+    def __enter__(self) -> object:
+        return self.connection
+
+    def __exit__(self, *args: object) -> None:
+        return None
+
+
+def test_score_logs_the_session_and_exits_zero(
+    db: object,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    import psycopg
+
+    caplog.set_level(logging.INFO)
+    day = pd.Timestamp("2026-12-08")
+    connection = db
+    assert isinstance(connection, psycopg.Connection)
+    connection.execute(
+        """
+        CREATE TABLE predictions (
+            symbol text, session date, prediction double precision NOT NULL,
+            model_version integer NOT NULL, PRIMARY KEY (symbol, session)
+        )
+        """
+    )
+    connection.execute(
+        """
+        INSERT INTO predictions (symbol, session, prediction, model_version) VALUES
+        ('AAA', %s, 0.04, 3), ('BBB', %s, -0.01, 3), ('CCC', %s, 0.02, 3)
+        """,
+        (day.date(), day.date(), day.date()),
+    )
+    history = pd.bdate_range("2026-12-01", periods=8)
+    target = pd.DataFrame(
+        {
+            "symbol": ["ZZZ"] * len(history) + ["AAA", "BBB", "CCC"],
+            "date": [*history, day, day, day],
+            "target": [0.0] * len(history) + [0.01, -0.03, 0.05],
+        }
+    )
+    target.to_parquet(tmp_path / "target.parquet")
+    monkeypatch.setattr(psycopg, "connect", lambda **kwargs: HeldConnection(connection))
+    monkeypatch.setattr(
+        "stock_prediction.registry.learned_until", lambda version: pd.Timestamp("2026-12-01")
+    )
+    monkeypatch.setattr("sys.argv", ["prog", "score", "--features-dir", str(tmp_path)])
+
+    cli.main()
+
+    assert (
+        "2026-12-08  version 3  rank_ic +0.50  mae 2.67%, predicting no change 3.00%  3 stocks"
+        in caplog.text
+    )
+    assert (
+        "mean rank_ic of 1 session: +0.50. Below 120 sessions this is mostly luck." in caplog.text
+    )
+
+
 def test_materialize_requires_a_source(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("sys.argv", ["prog", "materialize"])
 

@@ -510,6 +510,15 @@ def materialize(args: argparse.Namespace) -> None:
         raise SystemExit(1) from None
 
 
+def score_predictions(args: argparse.Namespace) -> None:
+    import psycopg
+
+    from stock_prediction.scoring import score_store
+
+    with psycopg.connect(autocommit=True) as connection:
+        score_store(args.features_dir, connection)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="stock-prediction")
     commands = parser.add_subparsers(required=True)
@@ -678,6 +687,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--session", type=date.fromisoformat, help="load this session again, even if it is stored"
     )
     command.set_defaults(run=materialize)
+
+    command = commands.add_parser(
+        "score", help="compare past predictions with the returns that followed"
+    )
+    command.add_argument("--features-dir", type=Path, default=Path("data/features"))
+    command.set_defaults(run=score_predictions)
     return parser
 
 
