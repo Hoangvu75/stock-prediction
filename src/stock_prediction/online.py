@@ -43,6 +43,25 @@ CREATE TABLE IF NOT EXISTS predictions (
     model_version integer NOT NULL,
     PRIMARY KEY (symbol, session)
 );
+-- Deferred: an older image inserts features before predictions
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conname = 'features_have_predictions'
+          AND conrelid = 'features'::regclass
+    ) THEN
+        ALTER TABLE features
+        ADD CONSTRAINT features_have_predictions
+        FOREIGN KEY (symbol, session)
+        REFERENCES predictions (symbol, session)
+        DEFERRABLE INITIALLY DEFERRED;
+    END IF;
+END
+$$;
+-- The metrics exporter reads them
+GRANT SELECT (symbol, session) ON features TO PUBLIC;
 -- To whoever may connect to the database, such as Grafana
 GRANT SELECT ON predictions TO PUBLIC;
 CREATE TABLE IF NOT EXISTS sessions (
