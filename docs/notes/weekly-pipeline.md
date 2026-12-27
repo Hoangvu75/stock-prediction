@@ -84,7 +84,7 @@ Vì sao học thêm có một tuần mà thứ tự vẫn xê dịch? Model này
 **3. What changed? Cái gì đã đổi?** Model sinh ra từ code và dữ liệu, nên chỉ có hai khả năng:
 
 - Chỉ có giá mới: kết quả của câu 1 và 2 phải gần như cũ.
-- Có cả code: đọc danh sách file. `features.py`, `params.yaml`, `uv.lock` đổi thì model có thể khác thật. Những file chỉ phục vụ API hay pipeline thì không ảnh hưởng gì. Danh sách chỉ hiện 10 file đầu, bấm **See every change** để xem hết.
+- Có cả code: đọc danh sách file. `features.py`, `params.yaml`, `uv.lock` đổi thì model có thể khác thật. Những file chỉ phục vụ API hay pipeline thì không ảnh hưởng gì. Danh sách chỉ hiện 10 file, những file ngoài `src/` như `uv.lock` đứng trước. Bấm **See every change** để xem hết.
 
 **4. Learned until. Nó học đến ngày nào?** Phải mới hơn `champion`, nếu không thì merge cũng chẳng được gì.
 

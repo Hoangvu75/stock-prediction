@@ -13,6 +13,7 @@
 | `materialize` | `materialize` | Chép feature và dự đoán từ R2 sang PostgreSQL, để tra một mã thật nhanh. Vì sao cần: [online-store.md](online-store.md) |
 | `published`, `backfill`, `publish-backfill`, `materialize-backfill` | `backfill` | Tìm các phiên trước đây chưa có dự đoán, dự đoán bù, cất lên R2 rồi chép sang PostgreSQL |
 | `score` | `score` | So các dự đoán cũ với giá thật, khi đã đủ 5 phiên: [scoring.md](scoring.md) |
+| `save-answers`, `check-answers` | `save-answers`, `check-answers` | Chép những gì API đã trả lời sang R2, và tính lại từng câu để so: [skew.md](skew.md) |
 
 Pipeline này **không train**. Nó dùng `champion` có sẵn. Train là việc của luồng hằng tuần.
 

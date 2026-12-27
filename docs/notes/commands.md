@@ -24,6 +24,7 @@ MLflow chạy trên cluster, nên máy phải bật cluster và đặt biến `M
 | [11. Tra một mã](#11-tra-một-mã-trong-online-store) | `psql store -c "select ..."` |
 | [12. Hỏi API](#12-hỏi-api-và-xem-nó-đã-trả-lời-gì) | `curl http://api.localhost/predictions/BSR` |
 | [13. Model còn đoán tốt không?](#13-model-còn-đoán-tốt-không) | <http://grafana.localhost/d/model> |
+| [14. API có nói đúng lời model không?](#14-api-có-nói-đúng-lời-model-không) | <http://grafana.localhost/d/model>, ô **Different answers** |
 
 Cluster tự dự đoán mỗi tối, và mỗi thứ Bảy tự làm việc 2 cùng phần `train`, `gate` của việc 3. Phần còn lại là của bạn: quyết định dùng model nào, xử lý khi hỏng, và thử cải tiến. Bạn chỉ còn tự gõ việc 2 và 3 khi luyện tập hoặc khi thử ý tưởng mới.
 
@@ -391,6 +392,25 @@ argo -n pipeline logs @latest | grep score-
 ```
 
 Vì sao phải nhiều phiên như vậy, và khi nào thì **không** cần chờ: [scoring.md](scoring.md).
+
+## 14. API có nói đúng lời model không?
+
+Cùng trang <http://grafana.localhost/d/model>, ô **Different answers**. Bình thường là 0. Khác 0 thì đọc bảng bên cạnh:
+
+| Bạn thấy | Làm gì |
+|---|---|
+| Một mã, trong một khoảng ngắn | Chép lại phiên đó từ R2 bằng `materialize` ở [mục 11](#11-tra-một-mã-trong-online-store), rồi tìm xem ai đã sửa |
+| Mọi mã, từ một thời điểm trở đi | Xem lúc đó vừa đưa lên code hay image nào, và quay về bản trước |
+| Chỉ những câu trước lúc bạn chạy lại một phiên | Không cần làm gì |
+
+Trang cập nhật mỗi tối. Muốn kiểm tra ngay:
+
+```sh
+argo -n pipeline submit --from workflowtemplate/daily --entrypoint check-answers -p session=2026-12-25 --watch
+argo -n pipeline logs @latest | grep stock_prediction
+```
+
+Lệnh này kiểm tra mọi câu trả lời mới, dù bạn ghi phiên nào. Vì sao cần: [skew.md](skew.md).
 
 ## Tự thực hành
 
@@ -764,6 +784,61 @@ Bước 3: lệnh dừng với `version 4 has not passed the gate`. Không có g
 
 </details>
 
+**Bài 17. Ai nói sai?** Đọc [skew.md](skew.md) trước. Lần này là một lỗi hay gặp khi ghép bảng: FPT nhận nhầm 18 feature của BSR.
+
+Hỏi hai mã và ghi lại hai con số:
+
+```sh
+curl http://api.localhost/predictions/BSR
+curl http://api.localhost/predictions/FPT
+```
+
+Gây lỗi, rồi hỏi FPT **hai lần**:
+
+```sh
+kubectl -n prod exec online-store-1 -c postgres -- psql store -c \
+  "update features set features = (select features from features where symbol = 'BSR' and session = (select max(session) from features)) where symbol = 'FPT' and session = (select max(session) from features)"
+
+curl http://api.localhost/predictions/FPT
+curl http://api.localhost/predictions/FPT
+```
+
+Sửa lại từ R2, rồi hỏi FPT một lần nữa. Nếu `session` bạn thấy ở trên không phải 2026-12-25 thì thay bằng ngày đó:
+
+```sh
+argo -n pipeline submit --from workflowtemplate/daily --entrypoint materialize -p session=2026-12-25 --watch
+curl http://api.localhost/predictions/FPT
+```
+
+**Đoán trước**: trong bảng **Where the API and the pipeline disagree**, dòng mới của FPT sẽ ghi mấy câu bị lệch? BSR có dòng nào không? Rồi chạy kiểm tra và mở <http://grafana.localhost/d/model>:
+
+```sh
+argo -n pipeline submit --from workflowtemplate/daily --entrypoint check-answers -p session=2026-12-25 --watch
+```
+
+1. Từ đầu đến cuối, API có báo lỗi lần nào không?
+2. So cột **Highest answer** ở dòng mới của FPT với hai con số bạn đã ghi. Từ đó đoán được lỗi gì? Đã đủ để kết luận chưa?
+3. Giả sử lỗi nằm trong `features.py`: `ret_60` của mọi mã bị nhân 100 **trước khi** ghi lên R2. Trang này có hiện gì không? Vì sao?
+
+Đạt khi: trả lời được câu 3 kèm lý do.
+
+<details><summary>Đáp án</summary>
+
+FPT có 2 câu bị lệch: đúng hai lần hỏi lúc feature đang sai. BSR không có dòng nào, vì feature của nó không đổi. Dòng còn lại của FPT, với version 5, là từ bài 12.
+
+1. Không. Mọi lần đều là `200`.
+2. Nó bằng đúng dự đoán của BSR, nên có thể FPT đã nhận feature của BSR. Nhưng đây mới là manh mối: model này hay cho nhiều mã cùng một số, ví dụ phiên 25/12 có 17 mã cùng là +0,43%. Bằng chứng là so thẳng feature. Chạy lệnh này lúc đang hỏng thì ra cả BSR lẫn FPT, sửa xong thì chỉ còn BSR:
+
+   ```sh
+   kubectl -n prod exec online-store-1 -c postgres -- psql store -c \
+     "select symbol from features where session = (select max(session) from features) and features = (select features from features where symbol = 'BSR' and session = (select max(session) from features))"
+   ```
+3. Không hiện gì. R2 cũng chứa con số sai, nên pipeline và API cùng nhận một đầu vào sai và vẫn khớp nhau. Phép kiểm tra này chỉ thấy hai bên **khác nhau**, không thấy cả hai **cùng sai**. Muốn thấy phải so đầu vào hôm nay với dữ liệu lúc model học: đó là drift, phần 3 của Phase 5.
+
+Ô **Different answers** chỉ tính 5 phiên gần nhất có người hỏi, nên nó còn đỏ cho đến khi API đã trả lời về 5 phiên mới hơn.
+
+</details>
+
 ## Thông báo hay gặp
 
 | Thông báo | Nghĩa là gì | Cách xử lý |
@@ -776,6 +851,8 @@ Bước 3: lệnh dừng với `version 4 has not passed the gate`. Không có g
 | `version N is the champion already` | `propose` không có gì để đề xuất, production đang chạy đúng version đó | Không cần làm gì |
 | `no answer is known yet` | Bước `score` chưa có gì để chấm: chưa phiên nào đủ 5 phiên | Không cần làm gì |
 | `... may have seen the answer` | Phiên đó được đoán bằng model đã học đáp án của nó, nên không được chấm | [Phiên nào không được chấm](scoring.md#phiên-nào-không-được-chấm) |
+| `... answers are different, ... instead of ...` | API đã trả lời khác với số tính từ R2 | [Mục 14](#14-api-có-nói-đúng-lời-model-không) |
+| `no new answers` | Từ lần trước đến giờ chưa ai hỏi API câu nào | Không cần làm gì |
 | `production follows Git: ...` | Bạn vừa gõ `promote` bằng tay | [Mục 3](#3-ra-model-mới), bước 3 |
 | `Retrying (Retry(total=...` lặp lại mãi | Không gọi được MLflow server | `Ctrl+C`, bật Docker rồi chạy `./bootstrap/up.sh` trong repo gitops |
 | `Registered model alias champion not found` | Chưa version nào lên production | Mở `model-prod` trên Argo CD xem nó dừng ở đâu |

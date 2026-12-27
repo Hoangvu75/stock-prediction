@@ -51,9 +51,23 @@ Chỉ có một cách biết nó đúng hay sai: chờ đến khi có đáp án,
 | `model_version` | Biết **model nào** đoán. Hai version chạy cùng lúc thì chấm điểm riêng được từng bản |
 | `answered_at` | Biết trả lời lúc nào |
 
-Phase 5 sẽ đọc bảng này mỗi ngày để tính điểm thật của model.
+Mỗi tối, pipeline tính lại từng câu trong bảng này để kiểm tra API có nói đúng lời model không: [skew.md](skew.md).
 
-Bảng này khác hai bảng `features` và `predictions` ở một điểm: nó là **bản gốc**, chưa có ở đâu khác. API có tài khoản riêng: đọc được mọi bảng, nhưng chỉ ghi được vào bảng log của mình.
+Bảng này khác hai bảng `features` và `predictions` ở một điểm: nó là **bản gốc**, nên mỗi tối được chép sang R2. API có tài khoản riêng: đọc được mọi bảng, nhưng chỉ ghi được vào bảng log của mình.
+
+## Model chỉ học tới 18/12, sao vẫn đoán được hôm nay?
+
+Vì dữ liệu model **đã học** và dữ liệu **đưa cho nó lúc hỏi** là hai thứ khác nhau. Lúc học, model rút ra quy luật. Lúc hỏi, API đưa nó 18 feature của phiên mới nhất, và nó áp quy luật vào đó. Giống học sinh học xong sách rồi làm đề chưa gặp.
+
+Model cũng không đoán "ngày mai". Nó đoán giá thay đổi bao nhiêu **trong 5 phiên, tính từ phiên của feature**. Vì vậy điều quan trọng là feature mới đến đâu:
+
+| Trong PostgreSQL | API trả lời |
+|---|---|
+| Có feature tới 25/12 | Đoán cho 5 phiên sau 25/12. Model học tới 18/12 không sao cả |
+| Chỉ có tới 18/12, vì pipeline hỏng cả tuần | Vẫn `200`, nhưng đoán cho 5 phiên sau 18/12, tức là tới 25/12, ngày đã qua. Chỉ dòng `session` cho biết điều đó |
+| Mã khác có tới 25/12, riêng FPT tới 18/12 | `404` cho FPT |
+
+Model không biết mình đang thiếu dữ liệu và không tự điền chỗ thiếu.
 
 ## Khi nào API không trả lời
 
