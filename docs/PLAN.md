@@ -1,6 +1,6 @@
 # Stock Prediction MLOps: kế hoạch
 
-Cập nhật: 2026-12-27. Trạng thái: **đang làm Phase 5, xong 4 trên 6 phần**. Xem [bảng tiến độ](#đang-ở-đâu).
+Cập nhật: 2026-12-27. Trạng thái: **đang làm Phase 5, xong 5 trên 6 phần**. Xem [bảng tiến độ](#đang-ở-đâu).
 
 ## 1. Mục tiêu
 
@@ -373,7 +373,7 @@ Ghi chú: [notes/weekly-pipeline.md](notes/weekly-pipeline.md#đọc-pull-reques
 | 2. Giữ lại những gì API đã trả lời | Chép `prediction_log` sang R2, vì PostgreSQL không có backup. Kiểm tra API và pipeline có nói cùng một con số không | ✅ |
 | 3. Phát hiện drift | So feature mỗi tối với dữ liệu mà model đã học, và vẽ báo cáo Evidently để xem kỹ từng feature | ✅ |
 | 4. Cảnh báo | Drift, dữ liệu cũ, API chậm hoặc lỗi. Cảnh báo nào cũng phải có việc để làm | ✅ |
-| 5. Train lại khi cần | Drift thì chạy pipeline train sớm, không chờ cuối tuần. Model mới vẫn phải qua gate và pull request | |
+| 5. Train lại khi cần | Đo xem train sớm có giúp gì không, rồi mới quyết định có tự động hóa hay không | ✅ |
 | 6. Tập xử lý sự cố | Bạn chỉ nhận được triệu chứng, tự tìm nguyên nhân | |
 
 **Vì sao cần drift khi đã có điểm?** Điểm đến quá muộn. Đáp án của một dự đoán chỉ có sau 5 phiên, và đo trên 992 phiên của 2022–2025 thì phải gom khoảng 120 phiên, tức nửa năm, điểm mới bắt đầu đáng tin. Drift nhìn vào đầu vào, nên thấy được ngay trong ngày.
@@ -414,7 +414,14 @@ Ghi chú: [notes/drift.md](notes/drift.md).
 
 Ghi chú: [notes/alerts.md](notes/alerts.md).
 
-**Xong khi:** bơm dữ liệu lệch vào thì có cảnh báo, pipeline train chạy và tạo pull request.
+**Phần 5, train lại khi cần.**
+
+- Dự định ban đầu là tự train ngay khi có drift. Đo trước khi làm thì thấy không có lợi: model cũ một năm không kém hơn model vừa train, kể cả sau các đợt thị trường biến động mạnh.
+- Vì vậy bạn quyết định không làm phần tự động. Lịch thứ Bảy vẫn giữ. Cần gấp thì tự chạy pipeline hằng tuần bằng một lệnh.
+
+Ghi chú: [notes/weekly-pipeline.md](notes/weekly-pipeline.md#bao-lâu-thì-model-cũ-đi).
+
+**Xong khi:** bơm dữ liệu lệch vào thì có cảnh báo, và bạn tìm ra nguyên nhân của một sự cố chỉ từ triệu chứng.
 
 ### Phase 6: Hardening
 
@@ -507,3 +514,4 @@ Ghi chú: [notes/alerts.md](notes/alerts.md).
 - 2026-12-27: Phase 5, phần 2. Những gì API trả lời được chép sang R2 mỗi tối, và từng câu được tính lại để so với pipeline. Chạy trên 3156 câu thật thì tìm ra đúng một câu sai: FPT, +2,57% thay vì +0,43%, là câu API trả lời trong lúc làm bài 12. Tài khoản của pipeline chỉ đọc được bảng log, không sửa được.
 - 2026-12-27: Phase 5, phần 3. Mỗi tối feature được so với bản data mà model đã học, cất lúc train. Giới hạn lấy từ 2676 phiên cũ: 30 phiên vượt trong 10 năm, gần một nửa là Covid, đều chỉ 1,0 đến 1,2 lần; lỗi nhân 100 thì vượt 36 lần. Trang Evidently vẽ từng feature. Tìm ra chỗ mù khi thử: đảo dấu `ret_5` thì không feature nào bị báo, chỉ test bắt được. Đổi image trong lúc gọi liên tục: 462/462 lượt được trả lời.
 - 2026-12-27: Phase 5, phần 4. Bảy cảnh báo về model và dữ liệu, cái nào cũng nói phải làm gì. Đã gây sự cố trên cluster để thử: 5 cái kêu đúng và tắt khi sửa xong; `ApiSlow` và `ModelNotMeasured` mới thử bằng test. Gài 20 lỗi vào các quy tắc thì test bắt được cả 20. Chỉ lộ ra khi lên cluster: operator của PostgreSQL tự thêm một dòng cấu hình, làm Argo CD báo lệch mãi. Đổi image trong lúc gọi liên tục: 1357/1357 lượt được trả lời.
+- 2026-12-27: Phase 5, phần 5. Train 2018 model, mỗi tối của 2018–2025 một cái, để xem model cũ đi nhanh thế nào. `rank_ic` trên 2022–2025: vừa train 0,036, cũ một tuần 0,035, cũ một năm 0,043; chênh lệch là nhiễu. Trong 5 lần `MarketChanged` sẽ kêu trước 2026, model đã học các phiên lạ tốt hơn 2 lần và kém hơn 3 lần. Nên không làm train tự động khi có drift.

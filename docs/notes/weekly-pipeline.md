@@ -22,6 +22,35 @@ Model không tự học thêm. `champion` học đến ngày nào thì kiến th
 
 **Vì sao mỗi tuần, không phải mỗi ngày?** Đáp án của một phiên chỉ có sau 5 phiên, và mỗi ngày chỉ thêm khoảng 30 dòng vào hơn 78.000 dòng đã có. Train mỗi ngày tốn công hơn mà model gần như không khác. Dự đoán thì ngược lại: phải làm mỗi ngày, vì giá hôm nay là đầu vào.
 
+## Bao lâu thì model cũ đi?
+
+Thị trường đổi dần, nên về lý thuyết model để càng lâu càng đoán kém. Nhanh hay chậm thì mỗi bài toán một khác: model chống gian lận có thể kém đi sau vài tuần, model đọc chữ viết tay dùng được nhiều năm. Phải đo trên chính model của mình.
+
+Cách đo: train một model cho mỗi tối của 2018–2025, khoảng 2000 model, mỗi cái chỉ biết những gì đã biết tối đó. Rồi cho model mới và model cũ đoán cùng những phiên của 2022–2025:
+
+| Model | `rank_ic` |
+|---|---|
+| Vừa train tối đó | 0,036 |
+| Cũ 1 tuần | 0,035 |
+| Cũ 3 tháng | 0,044 |
+| Cũ 1 năm | 0,043 |
+
+Model cũ một năm không kém hơn. Nó nhỉnh hơn một chút, nhưng chênh lệch cỡ này là nhiễu, không có nghĩa là càng cũ càng tốt. Sau những đợt thị trường biến động mạnh cũng vậy: trong 5 lần cảnh báo [`MarketChanged`](alerts.md#marketchanged) sẽ kêu trước 2026, model đã học các phiên lạ tốt hơn 2 lần và kém hơn 3 lần.
+
+Vì vậy project này **không** tự train khi có drift. Vậy sao vẫn train mỗi tuần? Vì nó rẻ, vài phút một lần, và giữ cho cả dây chuyền luôn chạy được. Đến ngày thật sự cần model mới, ta biết chắc là train được.
+
+## Khi nào train ngay, không chờ thứ Bảy?
+
+| Tình huống | Làm gì trước | Train ngay? |
+|---|---|---|
+| Model đang chạy đã lỡ học một feature sai | Quay về version cũ, sửa code | **Có**, sau khi sửa |
+| Cố ý thêm feature hoặc đổi cách tính | Đưa image có code mới lên | **Có**, model cũ không hiểu feature mới |
+| Version mới tệ | [Quay về version cũ](commands.md#4-model-mới-tệ-quay-về-bản-cũ), nửa phút | Không |
+| Feature tối nay sai, model vẫn tốt | [Sửa nguồn, chạy lại `daily`](alerts.md#featureoutofrange) | Không |
+| Thị trường đổi | Tin dự đoán ít hơn | Không gấp, để thứ Bảy |
+
+Lệnh: [mục 9 của sổ tay](commands.md#9-duyệt-model-mới-mỗi-tuần).
+
 ## Vì sao điểm vẫn nhúc nhích một chút?
 
 Ví dụ có thật: cùng một cách học, `rank_ic` là 0,0417 với giá tải chiều 25/12/2026, và 0,0398 với giá tải tối hôm đó.

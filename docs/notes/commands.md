@@ -308,7 +308,7 @@ argo -n pipeline logs <tên> | grep gate-          # số version và bảng PAS
 | `snapshot` đỏ | `Permission denied (publickey)`: deploy key trên GitHub bị xóa hoặc sai. `Access Denied`: token R2 của pipeline thiếu bucket `stock-prediction-dvc` |
 | Bước khác đỏ | Như bảng ở [mục 8](#8-pipeline-hằng-ngày). Bước `prepare` gồm cả `validate` |
 
-Chạy bằng tay, khoảng hai đến năm phút:
+**Không chờ được đến thứ Bảy?** Chạy ngay, khoảng hai đến năm phút. Nó làm y như thứ Bảy, kể cả gate và pull request. Khi nào mới nên làm vậy: [bảng này](weekly-pipeline.md#khi-nào-train-ngay-không-chờ-thứ-bảy).
 
 ```sh
 argo -n pipeline submit --from workflowtemplate/weekly --watch
@@ -420,7 +420,7 @@ Cùng trang <http://grafana.localhost/d/model>, ô **Unusual features**. Bình t
 
 | Bạn thấy | Thường là | Làm gì |
 |---|---|---|
-| Vượt giới hạn một chút (tới khoảng 1,2 lần), vài feature liên quan | Thị trường biến động thật | Xem tin tức. Tin dự đoán ít hơn, cân nhắc train lại |
+| Vượt giới hạn một chút (tới khoảng 1,2 lần), vài feature liên quan | Thị trường biến động thật | Xem tin tức. Tin dự đoán ít hơn. Không cần train gấp |
 | Vượt rất xa, hoặc `the same for all stocks` | Lỗi trong code hoặc dữ liệu | Tìm xem vừa đổi gì, sửa, rồi chạy lại phiên đó. **Không train lại** |
 
 Muốn thấy nó lạ như thế nào thì mở báo cáo của phiên đó trên <http://evidently.localhost>: `Features of every evening`, `Reports`, `View`, rồi ở feature cần xem bấm `DATA DISTRIBUTION` và `perc`. Xám là data đã học, đỏ là tối nay. Cách đọc hình: [drift.md](drift.md#nhìn-bằng-mắt-evidently).
@@ -452,7 +452,7 @@ Mở <http://grafana.localhost>. **Critical alerts** thì làm ngay, vì API đa
 |---|---|---|
 | `FeaturesTooOld` | Đọc bước hỏng của `daily` theo [mục 8](#8-pipeline-hằng-ngày), sửa trước 19:00 | Không |
 | `FeatureOutOfRange`, `FeatureStuck` | Tìm lỗi trong code hoặc giá, sửa, chạy lại phiên đó | **Tuyệt đối không** |
-| `MarketChanged` | Xem tin tức có đúng vậy không. Tin dự đoán ít hơn | Cân nhắc |
+| `MarketChanged` | Xem tin tức có đúng vậy không. Tin dự đoán ít hơn | Không gấp, thứ Bảy tự train |
 | `ApiFails` | `curl http://api.localhost/predictions/BSR`, đọc `detail` | Không |
 | `ApiSlow` | Xem <http://grafana.localhost/d/canary>: model chậm, hay chỗ khác chậm? | Không |
 | `ModelNotMeasured` | `kubectl -n prod get pods` | Không |
@@ -1023,7 +1023,7 @@ kubectl -n prod exec online-store-1 -c postgres -- psql store -c "delete from dr
 Có hai cảnh báo: `FeatureOutOfRange` ở **Critical alerts**, `MarketChanged` ở **Other alerts**. Bước 4 chỉ làm tắt `FeatureOutOfRange`, vì nó chỉ đo lại tối mới nhất. Ba tối kia vẫn còn đó.
 
 1. `FeatureOutOfRange`. Nó nói rằng dự đoán tối nay sai ngay lúc này. `MarketChanged` chỉ nói rằng dự đoán kém chắc chắn hơn, và không có gì để sửa gấp.
-2. `FeatureOutOfRange`: không, model sẽ học con số sai. `MarketChanged`: cân nhắc, vì data mới là thật.
+2. `FeatureOutOfRange`: không, model sẽ học con số sai. `MarketChanged`: được, vì data mới là thật, nhưng không gấp. Các phiên lạ phải chờ 5 phiên mới có đáp án để học.
 3. Khi thị trường dịu lại, và trong 5 tối gần nhất chỉ còn tối đa 2 tối vượt giới hạn.
 4. `PipelineFailed` từ tối thứ Hai, và `FeaturesTooOld` từ 3 giờ sáng thứ Ba. `ApiFails` không kêu: API vẫn trả `200`, bằng feature của thứ Sáu. Đó là lý do phải có cảnh báo riêng về tuổi của dữ liệu.
 

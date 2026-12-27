@@ -153,7 +153,7 @@
   <text class="note" x="1182" y="499" text-anchor="end">Pull request:</text>
   <text class="note" x="1182" y="515" text-anchor="end">new model version</text>
   <text class="note" x="978" y="325" text-anchor="middle">Images</text>
-  <text class="note" x="395" y="622" text-anchor="start">Retrain on drift</text>
+  <text class="note" x="395" y="622" text-anchor="start">Retrain if needed</text>
 
   <!-- Steps -->
   <circle cx="128" cy="316" r="11"/><text class="step" x="128" y="320.5">1</text>

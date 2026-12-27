@@ -99,7 +99,7 @@ Cảnh báo này không thấy hết mọi lỗi. Thử gây lỗi trên nhiều
 
 1. Kiểm tra với tin tức: có đợt tăng hay giảm mạnh thật không? Không có thì nghi ngờ dữ liệu trước.
 2. Tin dự đoán ít hơn trong những ngày này.
-3. Cân nhắc train sớm hơn thứ Bảy. Đừng vội: đáp án của một phiên chỉ có sau 5 phiên, nên train ngay hôm sau thì model vẫn chưa học được gì về đợt này. Phần 5 của Phase 5 làm kỹ việc này.
+3. Không cần train gấp. Đáp án của một phiên chỉ có sau 5 phiên, nên train ngay hôm sau thì model vẫn chưa học được gì về đợt này. Đo trên các đợt cũ thì train sớm [cũng không giúp đoán tốt hơn](weekly-pipeline.md#bao-lâu-thì-model-cũ-đi). Lịch thứ Bảy là đủ.
 
 Tối nào vượt hơn 1,5 lần thì không được tính vào đây, vì đó là lỗi, không phải thị trường.
 

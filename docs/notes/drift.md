@@ -77,7 +77,7 @@ Hai trường hợp này cần hai cách xử lý ngược nhau, nên đây là 
 | | Thị trường đổi thật | Feature bị lỗi |
 |---|---|---|
 | Dấu hiệu | Vượt một chút, nhiều feature liên quan cùng đổi, và tin tức cũng nói vậy | Vượt rất xa, hoặc `flat`, thường chỉ một feature. Hay bắt đầu ngay sau khi đổi code |
-| Việc cần làm | Tin dự đoán ít hơn. Cân nhắc train lại để model học tình hình mới | **Sửa code hoặc dữ liệu.** Đừng train lại |
+| Việc cần làm | Tin dự đoán ít hơn. Để model học tình hình mới ở lần train thứ Bảy, [không cần gấp](weekly-pipeline.md#bao-lâu-thì-model-cũ-đi) | **Sửa code hoặc dữ liệu.** Đừng train lại |
 
 **Train lại chỉ sửa được một model đã cũ. Nó không sửa được một feature sai.**
 

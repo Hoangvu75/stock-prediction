@@ -6,7 +6,7 @@ It runs on Kubernetes and is deployed entirely through GitOps.
 The model is deliberately simple. The focus is the system around it: data validation, versioning,
 automated training, canary releases, monitoring and retraining.
 
-> **Status:** Phases 1 to 4 are done: the pipeline runs locally from price ingestion to predictions, and a local Kubernetes cluster runs MLflow, Vault, database backups and monitoring through GitOps. Pipelines in the cluster predict every trading day, fill in the sessions they missed, and train a new model every weekend. KServe serves the model over HTTP, PostgreSQL holds the latest features, and an API answers with the prediction of a stock symbol and records every answer. A pull request chooses the model in production, after staging has checked it, and a new model can answer a share of the requests first. The weekly pipeline opens that pull request itself and compares the new model with the current one, but only a person can merge it. Phase 5 is under way: every evening the pipeline scores the predictions whose real prices are known by now, and computes each answer of the API again to check that both say the same. It also compares the features of each evening with the ones that the model learned from, to notice when the data drifts, and draws both with Evidently. Alerts tell when the features are old or broken, when the market has changed, and when the API fails, and each one names what to do. Next is training early when the market has changed.
+> **Status:** Phases 1 to 4 are done: the pipeline runs locally from price ingestion to predictions, and a local Kubernetes cluster runs MLflow, Vault, database backups and monitoring through GitOps. Pipelines in the cluster predict every trading day, fill in the sessions they missed, and train a new model every weekend. KServe serves the model over HTTP, PostgreSQL holds the latest features, and an API answers with the prediction of a stock symbol and records every answer. A pull request chooses the model in production, after staging has checked it, and a new model can answer a share of the requests first. The weekly pipeline opens that pull request itself and compares the new model with the current one, but only a person can merge it. Phase 5 is under way: every evening the pipeline scores the predictions whose real prices are known by now, and computes each answer of the API again to check that both say the same. It also compares the features of each evening with the ones that the model learned from, to notice when the data drifts, and draws both with Evidently. Alerts tell when the features are old or broken, when the market has changed, and when the API fails, and each one names what to do. Training early after such a change was measured on eight years and brought nothing, so the weekly schedule stays. Next is practising incidents from their symptoms alone.
 >
 > The model ranked stocks slightly better than chance on 2022–2025, but showed no skill in the final check on 2026 ([details](docs/notes/backtest.md), Vietnamese).
 >
@@ -20,14 +20,14 @@ automated training, canary releases, monitoring and retraining.
 2. Pandera checks them. Bad data stops the run before anything is written.
 3. One shared package computes the features.
 4. Batch predictions go to PostgreSQL.
-5. Every week, or when drift is detected, training runs on a dataset that DVC freezes in Cloudflare R2.
+5. Every week, or when a person starts it, training runs on a dataset that DVC freezes in Cloudflare R2.
 6. MLflow registers every trained model. Only one that passes the quality gate may go further.
 7. The pipeline opens a pull request with the new model version. It never deploys by itself.
 8. After the merge, Argo CD rolls the model out on KServe: staging checks it, then production follows. A share of
    the requests can go to it first.
 9. Users call the API, which reads the latest features from PostgreSQL and logs each prediction there.
 10. Every evening the features are compared with the ones that the model learned from, and Evidently draws both.
-    When they drift apart, training runs early.
+    When they drift apart, an alert says whether it looks like a fault or like the market.
 
 ## Design principles
 
