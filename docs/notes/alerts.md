@@ -73,8 +73,15 @@ Nên mỗi bộ feature có một **hạn dùng**, giống hộp sữa: nó còn
 
 1. **Không tin dự đoán của tối nay.** Model đã nhận con số sai.
 2. Tìm nguyên nhân. Feature được tính từ giá bằng code, nên chỉ có hai chỗ để tìm: code vừa đổi gì, hoặc giá của DNSE có gì lạ. Nhìn hình của feature đó trên <http://evidently.localhost>.
-3. Sửa code hoặc giá, rồi chạy lại phiên đó. Feature được tính lại, và cảnh báo tự tắt.
-4. **Không train lại.** Model mới sẽ học con số sai và coi nó là bình thường.
+3. Sửa ở chỗ gây lỗi, không sửa con số trong database:
+   - **Code:** revert pull request vừa đổi image ở repo gitops, để cluster quay về code cũ còn đúng. Sửa code sau, không gấp nữa.
+   - **Giá:** chờ DNSE trả giá đúng. Mỗi lần chạy đều tải lại toàn bộ giá.
+4. Chạy lại cả pipeline của phiên đó, ngay trong tối. Feature và dự đoán được tính lại, ghi đè lên bản sai ở R2 rồi ở PostgreSQL, và cảnh báo tự tắt:
+
+   ```sh
+   argo -n pipeline submit --from workflowtemplate/daily -p session=$(date +%F) --watch
+   ```
+5. **Không train lại.** Model mới sẽ học con số sai và coi nó là bình thường. Nếu pipeline thứ Bảy lỡ train trong lúc code đang lỗi thì đóng pull request của version đó.
 
 Cảnh báo này không thấy hết mọi lỗi. Thử gây lỗi trên nhiều tối và nhiều feature: nhân nhầm 100 thì nó thấy 99% số lần, nhân 10 thì 81%, nhân 2 chỉ 7%. Lỗi nhỏ là việc của [test](drift.md#lỗi-mà-drift-không-thấy).
 
