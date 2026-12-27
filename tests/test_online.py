@@ -1,5 +1,7 @@
 import logging
 import struct
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 from uuid import uuid4
@@ -10,6 +12,30 @@ import pytest
 from psycopg import sql
 
 from stock_prediction import online
+
+
+@contextmanager
+def another_role(db: psycopg.Connection[tuple[object, ...]]) -> Iterator[None]:
+    schema = db.execute("SELECT current_schema()").fetchone()
+    assert schema is not None and isinstance(schema[0], str)
+    role = "r" + uuid4().hex
+    db.execute(sql.SQL("CREATE ROLE {}").format(sql.Identifier(role)))
+    db.execute(
+        sql.SQL("GRANT USAGE ON SCHEMA {} TO {}").format(
+            sql.Identifier(schema[0]), sql.Identifier(role)
+        )
+    )
+    try:
+        db.execute(sql.SQL("SET ROLE {}").format(sql.Identifier(role)))
+        yield
+    finally:
+        db.execute("RESET ROLE")
+        db.execute(
+            sql.SQL("REVOKE USAGE ON SCHEMA {} FROM {}").format(
+                sql.Identifier(schema[0]), sql.Identifier(role)
+            )
+        )
+        db.execute(sql.SQL("DROP ROLE {}").format(sql.Identifier(role)))
 
 
 def write_session(
@@ -414,29 +440,77 @@ def test_a_failed_sessions_insert_rolls_back_the_features(
     assert stored_sessions(db) == []
 
 
+def test_features_without_a_prediction_are_refused(
+    db: psycopg.Connection[tuple[object, ...]], tmp_path: Path
+) -> None:
+    write_session(tmp_path, "2026-12-25", ["AAA"])
+    online.materialize(str(tmp_path), db, None)
+    before = stored(db, "features")
+
+    with pytest.raises(psycopg.errors.ForeignKeyViolation):
+        db.execute(
+            """
+            INSERT INTO features (symbol, session, features)
+            VALUES ('AAA', '2026-12-26', '{}'::jsonb)
+            """
+        )
+    with pytest.raises(psycopg.errors.ForeignKeyViolation):
+        db.execute(
+            """
+            INSERT INTO features (symbol, session, features)
+            VALUES ('BBB', '2026-12-25', '{}'::jsonb)
+            """
+        )
+    with pytest.raises(psycopg.errors.ForeignKeyViolation):
+        db.execute("DELETE FROM predictions")
+
+    assert stored(db, "features") == before
+    assert len(before) == 1
+
+
+def test_a_store_from_before_the_key_gets_it_again(
+    db: psycopg.Connection[tuple[object, ...]], tmp_path: Path
+) -> None:
+    write_session(tmp_path, "2026-12-25", ["AAA"])
+    online.materialize(str(tmp_path), db, None)
+    db.execute("ALTER TABLE features DROP CONSTRAINT features_have_predictions")
+
+    online.materialize(str(tmp_path), db, date(2026, 12, 25))
+
+    keys = db.execute(
+        """
+        SELECT count(*) FROM pg_constraint
+        WHERE conname = 'features_have_predictions'
+          AND conrelid = 'features'::regclass
+        """
+    ).fetchone()
+    assert keys == (1,)
+    with pytest.raises(psycopg.errors.ForeignKeyViolation):
+        db.execute(
+            """
+            INSERT INTO features (symbol, session, features)
+            VALUES ('AAA', '2026-12-26', '{}'::jsonb)
+            """
+        )
+
+
 def test_another_role_can_select_the_sessions_table(
     db: psycopg.Connection[tuple[object, ...]], tmp_path: Path
 ) -> None:
     write_session(tmp_path, "2026-12-25", ["AAA"])
     online.materialize(str(tmp_path), db, date(2026, 12, 25), date(2026, 12, 28))
-    schema = db.execute("SELECT current_schema()").fetchone()
-    assert schema is not None and isinstance(schema[0], str)
-    role = "r" + uuid4().hex
-    db.execute(sql.SQL("CREATE ROLE {}").format(sql.Identifier(role)))
-    db.execute(
-        sql.SQL("GRANT USAGE ON SCHEMA {} TO {}").format(
-            sql.Identifier(schema[0]), sql.Identifier(role)
-        )
-    )
-    try:
-        db.execute(sql.SQL("SET ROLE {}").format(sql.Identifier(role)))
+    with another_role(db):
         rows = list(db.execute("SELECT session, next_session FROM sessions"))
         assert rows == [(date(2026, 12, 25), date(2026, 12, 28))]
-    finally:
-        db.execute("RESET ROLE")
-        db.execute(
-            sql.SQL("REVOKE USAGE ON SCHEMA {} FROM {}").format(
-                sql.Identifier(schema[0]), sql.Identifier(role)
-            )
-        )
-        db.execute(sql.SQL("DROP ROLE {}").format(sql.Identifier(role)))
+
+
+def test_another_role_can_select_feature_sessions_but_not_values(
+    db: psycopg.Connection[tuple[object, ...]], tmp_path: Path
+) -> None:
+    write_session(tmp_path, "2026-12-25", ["AAA"])
+    online.materialize(str(tmp_path), db, None)
+    with another_role(db):
+        rows = list(db.execute("SELECT symbol, session FROM features"))
+        assert rows == [("AAA", date(2026, 12, 25))]
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            db.execute("SELECT features FROM features")
