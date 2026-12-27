@@ -1029,6 +1029,93 @@ Có hai cảnh báo: `FeatureOutOfRange` ở **Critical alerts**, `MarketChanged
 
 </details>
 
+**Bài 21. Tự tay deploy một model.** Đọc [kserve.md](kserve.md) trước. Mọi thứ nằm trong namespace riêng tên `lab`, không đụng tới production.
+
+**Bước 1.** Khai báo một model tên `thu`, chạy version 3:
+
+```sh
+mkdir -p /tmp/lab && cd /tmp/lab
+cat > model.yaml <<'EOF'
+apiVersion: serving.kserve.io/v1beta1
+kind: InferenceService
+metadata:
+  name: thu
+  namespace: lab
+spec:
+  predictor:
+    minReplicas: 1
+    maxReplicas: 1
+    model:
+      modelFormat: {name: mlflow}
+      storageUri: mlflow://vn30-return-5d/3
+EOF
+kubectl create namespace lab
+kubectl apply -f model.yaml
+```
+
+**Bước 2.** Nó chưa chạy được. Tìm lý do:
+
+```sh
+kubectl -n lab get inferenceservice,pod
+kubectl -n lab describe inferenceservice thu | tail -5
+```
+
+**Bước 3.** Thêm mảnh còn thiếu, chép từ `prod` sang. Rồi xem KServe đã tạo ra những gì:
+
+```sh
+kubectl -n prod get servingruntime mlflow -o json \
+  | jq '{apiVersion, kind, metadata: {name: .metadata.name, namespace: "lab"}, spec}' | kubectl apply -f -
+kubectl -n lab wait inferenceservice/thu --for=condition=Ready --timeout=60s
+kubectl -n lab get deploy,svc,hpa,httproute
+```
+
+**Bước 4.** Hỏi model của bạn và model ở production cùng một câu: feature của BSR.
+
+```sh
+kubectl -n prod exec online-store-1 -c postgres -- psql store -Atc \
+  "select json_build_object('instances', json_build_array(features)) from features where symbol = 'BSR' order by session desc limit 1" > bsr.json
+
+curl -s -H 'Content-Type: application/json' -d @bsr.json http://thu-lab.localhost/v1/models/thu:predict; echo
+curl -s -H 'Content-Type: application/json' -d @bsr.json http://vn30-return-5d-prod.localhost/v1/models/vn30-return-5d:predict; echo
+```
+
+**Bước 5.** Chuyển sang version 4, version hỏng của bài 6. Đoán trước: model của bạn có sập không?
+
+```sh
+sed -i 's#/3$#/4#' model.yaml && kubectl apply -f model.yaml
+sleep 15
+kubectl -n lab get pods
+curl -s -H 'Content-Type: application/json' -d @bsr.json http://thu-lab.localhost/v1/models/thu:predict; echo
+```
+
+Pod mới bị lỗi ở bước nào? Tìm lý do trong log của nó.
+
+**Bước 6.** Dọn dẹp:
+
+```sh
+kubectl delete namespace lab && cd ~ && rm -r /tmp/lab
+```
+
+1. Ở bước 2 thiếu mảnh nào trong ba mảnh ghép? Vì sao không phải khai báo mảnh thứ ba, `ClusterStorageContainer`?
+2. Ở bước 4, cùng một câu hỏi mà hai câu trả lời khác nhau. Đây có phải là lỗi không?
+3. Ở bước 5, ai từ chối version 4: KServe hay code của project? Vì sao người gọi vẫn nhận được câu trả lời?
+
+Đạt khi: trả lời được câu 1 và câu 3.
+
+<details><summary>Đáp án</summary>
+
+1. Thiếu `ServingRuntime`: `no runtime found to support predictor with model type`. KServe biết chạy model nào nhưng không biết chạy bằng chương trình gì. `ServingRuntime` chỉ có trong từng namespace, còn `ClusterStorageContainer` dùng chung cho cả cluster nên đã có sẵn.
+2. Không. Hai version học từ hai bộ giá hơi khác nhau, nên đoán khác nhau: khoảng +4,47% và +4,71%. Câu trả lời luôn kèm `model_version` để biết ai nói. Cùng version mà khác nhau thì mới là lỗi.
+3. Code của project. Pod mới dừng ở bước tải model (`Init:Error`):
+
+   ```sh
+   kubectl -n lab logs <tên pod mới> -c storage-initializer
+   ```
+
+   Log ghi `version 4 has not passed the gate`. KServe không biết gate là gì, nó chỉ thấy bước tải model thất bại. Pod mới chưa sẵn sàng thì pod cũ, version 3, vẫn ở lại trả lời.
+
+</details>
+
 ## Thông báo hay gặp
 
 | Thông báo | Nghĩa là gì | Cách xử lý |

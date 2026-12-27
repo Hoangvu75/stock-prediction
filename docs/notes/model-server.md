@@ -60,7 +60,7 @@ Trong repo gitops, file `apps/model/environments/prod.yaml` có một dòng:
 version: 5
 ```
 
-KServe nhận số đó và làm phần còn lại:
+[KServe](kserve.md) nhận số đó và làm phần còn lại:
 
 1. Lấy version 5 từ MLflow. Nếu version chưa qua gate thì dừng ở đây.
 2. Khởi động server với model đó.

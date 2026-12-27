@@ -98,7 +98,7 @@ Phiên bản được kiểm tra ngày 2026-12-23; khi cài sẽ pin version c�
 | Kiểm tra dữ liệu | Pandera | Gọn hơn Great Expectations, viết như code test |
 | Version dữ liệu | DVC, remote là Cloudflare R2 | Nhiều doanh nghiệp yêu cầu; giá điều chỉnh đổi ngược về quá khứ nên thực sự cần. Cách dùng ở mục dưới |
 | Điều phối | Argo Workflows | Native K8s, cùng hệ với Argo CD |
-| Experiment, registry | MLflow 3 | Đang học trong khóa KodeKloud |
+| Experiment, registry | MLflow 3 | Phổ biến nhất; một công cụ cho cả ghi điểm lẫn cất model |
 | Tune | Optuna | Đủ cho LightGBM trên một máy |
 | Serving | KServe, Standard mode | Không cần Knative; từ 0.20 có canary qua `spec.canary` |
 | CNI, kube-proxy, Gateway | Cilium | Một công cụ thay cho ba; có Hubble và NetworkPolicy L7. Đã chạy thử với KServe trên máy này |
@@ -447,13 +447,7 @@ Ghi chú: [notes/weekly-pipeline.md](notes/weekly-pipeline.md#bao-lâu-thì-mode
 - Trace và đánh giá bằng MLflow, bộ câu hỏi eval chạy trong CI.
 - **Xong khi:** câu trả lời có nguồn đúng, prompt làm giảm điểm eval thì CI chặn.
 
-## 7. Khớp với khóa Fundamentals of MLOps
-
-- Phase 0-3 dùng kiến thức các module đã học xong: data preparation, model training, MLflow.
-- Học module *Model Deployment and Serving* trước Phase 4.
-- Các module còn lại học song song với Phase 5-6.
-
-## 8. Rủi ro
+## 7. Rủi ro
 
 | Rủi ro | Cách xử lý |
 |---|---|
@@ -464,7 +458,7 @@ Ghi chú: [notes/weekly-pipeline.md](notes/weekly-pipeline.md#bao-lâu-thì-mode
 | Hết RAM | Cài theo phase, đặt request/limit, đo sau mỗi phase |
 | Gõ lệnh nhầm cluster | kubeconfig có nhiều context; mọi script chỉ định rõ `--context` |
 
-## 9. Quyết định còn mở
+## 8. Quyết định còn mở
 
 - [x] Thị trường: VN30 (2026-12-23).
 - [x] Dùng DVC, Cilium (CNI + Gateway), HashiCorp Vault (2026-12-23).
@@ -472,7 +466,7 @@ Ghi chú: [notes/weekly-pipeline.md](notes/weekly-pipeline.md#bao-lâu-thì-mode
 - [x] DVC remote: Cloudflare R2, vì miễn phí đến 10GB và dùng chung API với S3 (2026-12-24). Nằm ngoài cluster kind, vì cluster sẽ bị xóa và dựng lại nhiều lần, còn dữ liệu thì phải giữ.
 - [x] Object storage của cả project: Cloudflare R2, thay cho SeaweedFS (2026-12-24).
 
-## 10. Nhật ký
+## 9. Nhật ký
 
 - 2026-12-23: lập kế hoạch.
 - 2026-12-23: chốt VN30, DVC, Cilium, Vault. Thử Cilium + KServe trên cluster tạm (đã xóa) và so sánh chất lượng dữ liệu Yahoo với DNSE.
