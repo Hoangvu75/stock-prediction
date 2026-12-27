@@ -25,6 +25,7 @@ MLflow chạy trên cluster, nên máy phải bật cluster và đặt biến `M
 | [12. Hỏi API](#12-hỏi-api-và-xem-nó-đã-trả-lời-gì) | `curl http://api.localhost/predictions/BSR` |
 | [13. Model còn đoán tốt không?](#13-model-còn-đoán-tốt-không) | <http://grafana.localhost/d/model> |
 | [14. API có nói đúng lời model không?](#14-api-có-nói-đúng-lời-model-không) | <http://grafana.localhost/d/model>, ô **Different answers** |
+| [15. Dữ liệu tối nay có gì lạ không?](#15-dữ-liệu-tối-nay-có-gì-lạ-không) | <http://grafana.localhost/d/model>, ô **Unusual features** |
 
 Cluster tự dự đoán mỗi tối, và mỗi thứ Bảy tự làm việc 2 cùng phần `train`, `gate` của việc 3. Phần còn lại là của bạn: quyết định dùng model nào, xử lý khi hỏng, và thử cải tiến. Bạn chỉ còn tự gõ việc 2 và 3 khi luyện tập hoặc khi thử ý tưởng mới.
 
@@ -411,6 +412,33 @@ argo -n pipeline logs @latest | grep stock_prediction
 ```
 
 Lệnh này kiểm tra mọi câu trả lời mới, dù bạn ghi phiên nào. Vì sao cần: [skew.md](skew.md).
+
+## 15. Dữ liệu tối nay có gì lạ không?
+
+Cùng trang <http://grafana.localhost/d/model>, ô **Unusual features**. Bình thường là 0. Khác 0 thì nhìn các dòng trên cùng của bảng bên cạnh:
+
+| Bạn thấy | Thường là | Làm gì |
+|---|---|---|
+| Vượt giới hạn một chút (tới khoảng 1,2 lần), vài feature liên quan | Thị trường biến động thật | Xem tin tức. Tin dự đoán ít hơn, cân nhắc train lại |
+| Vượt rất xa, hoặc `the same for all stocks` | Lỗi trong code hoặc dữ liệu | Tìm xem vừa đổi gì, sửa, rồi chạy lại phiên đó. **Không train lại** |
+
+Khi sửa `features.py`, hãy kiểm tra ngay trên máy trước khi đẩy lên:
+
+```sh
+uv run stock-prediction features --output-dir /tmp/drift
+uv run stock-prediction check-drift --features-dir /tmp/drift
+```
+
+Lệnh thứ hai so phiên mới nhất với data mà `champion` đã học. Nó không ghi gì cả. Nếu bạn cố ý đổi ý nghĩa của một feature thì nó sẽ báo `far`, và như vậy là đúng: model hiện tại không hiểu feature mới, phải train version mới trước.
+
+Muốn chạy lại phép kiểm tra của tối nay trên cluster:
+
+```sh
+argo -n pipeline submit --from workflowtemplate/daily --entrypoint check-drift -p session=2026-12-25 --watch
+argo -n pipeline logs @latest | grep stock_prediction
+```
+
+Vì sao cần: [drift.md](drift.md).
 
 ## Tự thực hành
 
@@ -835,9 +863,58 @@ FPT có 2 câu bị lệch: đúng hai lần hỏi lúc feature đang sai. BSR k
    kubectl -n prod exec online-store-1 -c postgres -- psql store -c \
      "select symbol from features where session = (select max(session) from features) and features = (select features from features where symbol = 'BSR' and session = (select max(session) from features))"
    ```
-3. Không hiện gì. R2 cũng chứa con số sai, nên pipeline và API cùng nhận một đầu vào sai và vẫn khớp nhau. Phép kiểm tra này chỉ thấy hai bên **khác nhau**, không thấy cả hai **cùng sai**. Muốn thấy phải so đầu vào hôm nay với dữ liệu lúc model học: đó là drift, phần 3 của Phase 5.
+3. Không hiện gì. R2 cũng chứa con số sai, nên pipeline và API cùng nhận một đầu vào sai và vẫn khớp nhau. Phép kiểm tra này chỉ thấy hai bên **khác nhau**, không thấy cả hai **cùng sai**. Muốn thấy phải so đầu vào hôm nay với dữ liệu lúc model học: đó là [drift](drift.md), làm ở bài 18.
 
 Ô **Different answers** chỉ tính 5 phiên gần nhất có người hỏi, nên nó còn đỏ cho đến khi API đã trả lời về 5 phiên mới hơn.
+
+</details>
+
+**Bài 18. Thử trước khi đẩy code.** Đọc [drift.md](drift.md) trước. Bài này là câu 3 của bài 17, làm thật: `ret_60` của mọi mã bị nhân 100 ngay trong `features.py`. Mọi thứ ghi vào `/tmp`, không đụng tới dữ liệu của bạn.
+
+**Bước 1.** Xem một tối bình thường trông như thế nào. Nhìn dòng `ret_60`:
+
+```sh
+uv run stock-prediction check-drift --features-dir data/features
+```
+
+**Bước 2.** Gây lỗi trong code, rồi xem mình vừa sửa gì:
+
+```sh
+sed -i 's|^    features\["day_of_week"\]|    features["ret_60"] *= 100\n&|' src/stock_prediction/features.py
+git diff src
+```
+
+**Bước 3.** Tính lại feature bằng code hỏng:
+
+```sh
+uv run stock-prediction features --output-dir /tmp/drift
+```
+
+Đoán trước: lệnh này có báo lỗi không? Bao nhiêu feature sẽ bị báo khác thường? Rồi kiểm tra:
+
+```sh
+uv run stock-prediction check-drift --features-dir /tmp/drift
+```
+
+**Bước 4.** Dọn dẹp:
+
+```sh
+git restore src && rm -r /tmp/drift
+```
+
+1. Bước tính feature có phát hiện ra lỗi không? Vì sao?
+2. Tối 24/3/2020 (Covid), `close_to_ma_20` vượt giới hạn 1,06 lần. Trong bài này `ret_60` vượt 36 lần. Trường hợp nào nên cân nhắc train lại, trường hợp nào tuyệt đối không? Vì sao?
+3. `/tmp/drift/features.parquet` có đủ 10 năm lịch sử. Nếu lấy luôn 10 năm đó làm mốc, thay vì bản đã cất lúc train, thì kết quả sẽ là gì?
+
+Đạt khi: trả lời được câu 2 kèm lý do.
+
+<details><summary>Đáp án</summary>
+
+Chỉ `ret_60` bị báo, `far`, khoảng cách khoảng 74 trong khi giới hạn là 2,05. 15 feature còn lại không đổi.
+
+1. Không. Bước đó chỉ kiểm tra những điều luôn đúng, ví dụ RSI phải nằm trong 0 đến 100. Một `ret_60` bằng −39 vẫn là con số hợp lệ, chỉ là chưa ai từng thấy.
+2. Covid là thị trường đổi thật: data mới là thật, nên cho model học thêm là hợp lý. `ret_60` nhân 100 là lỗi của ta: train lại thì model sẽ học chính con số hỏng. Phải sửa code trước.
+3. `usual` hết. Cả 10 năm đó cũng được tính bằng code hỏng nên cũng gấp 100 lần. Hai bên cùng sai thì lại giống nhau, y như câu 3 của bài 17.
 
 </details>
 
@@ -854,6 +931,8 @@ FPT có 2 câu bị lệch: đúng hai lần hỏi lúc feature đang sai. BSR k
 | `no answer is known yet` | Bước `score` chưa có gì để chấm: chưa phiên nào đủ 5 phiên | Không cần làm gì |
 | `... may have seen the answer` | Phiên đó được đoán bằng model đã học đáp án của nó, nên không được chấm | [Phiên nào không được chấm](scoring.md#phiên-nào-không-được-chấm) |
 | `... answers are different, ... instead of ...` | API đã trả lời khác với số tính từ R2 | [Mục 14](#14-api-có-nói-đúng-lời-model-không) |
+| `... is far from what version N learned` | Feature đó đi xa hơn mọi phiên bình thường mà model từng học | [Mục 15](#15-dữ-liệu-tối-nay-có-gì-lạ-không) |
+| `... is almost the same for all stocks` | Feature đó bị kẹt ở một giá trị, thường là do lỗi | [Mục 15](#15-dữ-liệu-tối-nay-có-gì-lạ-không) |
 | `no new answers` | Từ lần trước đến giờ chưa ai hỏi API câu nào | Không cần làm gì |
 | `production follows Git: ...` | Bạn vừa gõ `promote` bằng tay | [Mục 3](#3-ra-model-mới), bước 3 |
 | `Retrying (Retry(total=...` lặp lại mãi | Không gọi được MLflow server | `Ctrl+C`, bật Docker rồi chạy `./bootstrap/up.sh` trong repo gitops |

@@ -57,7 +57,7 @@ Cách sửa dữ liệu trong PostgreSQL luôn là chép lại từ R2: [mục 1
 
 ## Điều mà nó không thấy
 
-Nếu feature **sai ngay từ gốc**, ví dụ code tính `ret_60` bị nhầm, thì R2 cũng sai theo. Hai bên cùng nhận một con số sai nên vẫn khớp nhau, và trang này vẫn hiện 0.
+Nếu feature **sai ngay từ gốc**, ví dụ code tính `ret_60` bị nhầm, thì R2 cũng sai theo. Hai bên cùng nhận một con số sai nên vẫn khớp nhau, và ô **Different answers** vẫn hiện 0.
 
 Vì vậy không có một phép kiểm tra nào đủ cả. Mỗi chỗ hỏng có người canh riêng:
 
@@ -67,7 +67,7 @@ Vì vậy không có một phép kiểm tra nào đủ cả. Mỗi chỗ hỏng 
 | Model mới đoán vô lý | `gate` | Trước khi lên staging |
 | Model server cho số khác model gốc | `smoke-test` | Trước khi lên production |
 | API nhận feature khác với R2 | `check-answers` | Tối hôm đó |
-| Đầu vào khác hẳn lúc model học | Drift, phần 3 | Tối hôm đó |
+| Đầu vào khác hẳn lúc model học | [`check-drift`](drift.md) | Tối hôm đó |
 | Model đoán kém đi | `score` | Sau vài tháng |
 
 ## Cất các câu trả lời lên R2

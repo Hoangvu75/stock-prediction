@@ -14,6 +14,7 @@
 | `published`, `backfill`, `publish-backfill`, `materialize-backfill` | `backfill` | Tìm các phiên trước đây chưa có dự đoán, dự đoán bù, cất lên R2 rồi chép sang PostgreSQL |
 | `score` | `score` | So các dự đoán cũ với giá thật, khi đã đủ 5 phiên: [scoring.md](scoring.md) |
 | `save-answers`, `check-answers` | `save-answers`, `check-answers` | Chép những gì API đã trả lời sang R2, và tính lại từng câu để so: [skew.md](skew.md) |
+| `check-drift` | `check-drift` | So feature của phiên với data mà model đã học: [drift.md](drift.md) |
 
 Pipeline này **không train**. Nó dùng `champion` có sẵn. Train là việc của luồng hằng tuần.
 

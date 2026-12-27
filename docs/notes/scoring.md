@@ -71,6 +71,6 @@ Phiên mà model có thể **đã học đáp án**. Ví dụ dùng model học 
 
 ## Vì sao điểm thôi thì chưa đủ
 
-Điểm đến quá muộn. Model hỏng hôm nay thì 5 phiên nữa mới có điểm đầu tiên, và vài tháng sau điểm mới đủ tin. Trong thời gian đó phải canh thứ có ngay mỗi ngày: dữ liệu đầu vào. Đó là phần 3, drift.
+Điểm đến quá muộn. Model hỏng hôm nay thì 5 phiên nữa mới có điểm đầu tiên, và vài tháng sau điểm mới đủ tin. Trong thời gian đó phải canh thứ có ngay mỗi ngày: dữ liệu đầu vào. Đó là [drift](drift.md).
 
 Code: [scoring.py](../../src/stock_prediction/scoring.py). Hai bảng kết quả, `outcomes` và `scores`, nằm trong [online store](online-store.md).

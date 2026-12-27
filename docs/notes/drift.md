@@ -1,0 +1,90 @@
+# Dữ liệu hôm nay có còn giống lúc model học không?
+
+Model chỉ biết những gì nó đã thấy trong data cũ. Gặp một feature khác hẳn, nó **vẫn trả lời**, không báo lỗi, nhưng câu trả lời không còn đáng tin. Khi feature mới khác xa data đã học, trong nghề gọi là **drift**.
+
+## Ví dụ
+
+`ret_60` là giá thay đổi bao nhiêu so với 60 phiên trước. Lấy con số ở giữa của 30 mã, tức là trung vị:
+
+| | `ret_60` ở giữa |
+|---|---|
+| Data mà version 8 đã học, 2016 đến 2026 | +1,8% |
+| Tối 25/12/2026 | −13% |
+| Cũng tối đó, nếu code nhân nhầm 100 | −1295% |
+
+Dòng thứ hai là một tháng thị trường giảm: model đã thấy nhiều lần như vậy. Dòng thứ ba thì chưa từng có trong 10 năm.
+
+Với mắt người thì dễ thấy. Để máy tự thấy mỗi tối, cần hai thứ: một con số đo **khác bao nhiêu**, và một **mức bình thường** để so.
+
+## Khoảng cách: khác bao nhiêu?
+
+Với mỗi feature, lấy 30 giá trị của tối nay đặt cạnh các giá trị model đã học. **Khoảng cách** trả lời câu: trung bình phải dời mỗi giá trị đi bao xa thì hai nhóm mới giống nhau? 0 là giống hệt, càng lớn càng khác.
+
+Các feature có đơn vị khác nhau (RSI từ 0 đến 100, `ret_1` chỉ vài phần trăm), nên khoảng cách được chia cho độ dao động thường thấy của chính feature đó. Nhờ vậy các con số so được với nhau. Tên đầy đủ của phép đo này là *Wasserstein distance*, đã chuẩn hóa. Bạn sẽ gặp vài tên khác làm cùng một việc: PSI, KS test.
+
+## Mức bình thường: lớn bao nhiêu thì đáng lo?
+
+Đây là chỗ hay làm sai nhất. Evidently, công cụ drift phổ biến, mặc định coi 0,1 là drift. Tôi thử ngưỡng đó trên 246 tối của năm 2025 và 2026: nó báo drift **cả 246 tối**.
+
+Lý do: 30 mã trong một tối luôn đi cùng nhau. Hôm nay cả thị trường tăng, mai cả thị trường giảm. Vì vậy một tối bất kỳ luôn khác với tổng của 10 năm, và như thế là bình thường. Cảnh báo ngày nào cũng kêu thì sau một tuần không ai đọc nữa.
+
+Cách làm ở đây: hỏi chính lịch sử. Tính khoảng cách cho **từng phiên trong 2676 phiên** mà model đã học, rồi lấy mức mà 99,9% số phiên không vượt qua. Đó là giới hạn của feature đó.
+
+| Tối 25/12, `ret_60` | Khoảng cách | Giới hạn | Kết luận |
+|---|---|---|---|
+| Thật | 0,88 | 2,05 | `usual`, dùng 43% giới hạn |
+| Bị nhân 100 | 74 | 2,05 | `far`, gấp 36 lần giới hạn |
+
+## Kẹt một chỗ cũng là hỏng
+
+Nếu `ret_5` của cả 30 mã đều thành 0 thì khoảng cách lại nhỏ, vì 0 nằm ngay giữa các giá trị bình thường. Nên có thêm phép đo thứ hai: **30 mã có khác nhau không?** Nếu chúng giống nhau hơn hẳn mọi phiên từng thấy thì kết luận là `flat`.
+
+Hai phép đo này bắt được mọi lỗi nặng mà tôi thử: nhân 100, chia 100, về 0. Chúng **bỏ sót** lỗi nhẹ, ví dụ `range_20` chỉ còn một nửa, vì con số đó vẫn nằm trong khoảng bình thường. Chỉnh giới hạn chặt hơn thì bắt được, nhưng mỗi năm sẽ thêm nhiều tối báo nhầm.
+
+## Drift thật hay là lỗi?
+
+Trong 10 năm, có 30 phiên vượt giới hạn, đúng vào những lúc thị trường khác thường:
+
+| Khi nào | Feature vượt | Gấp mấy lần giới hạn |
+|---|---|---|
+| Tháng 3 và 4/2020, Covid: 14 phiên | `ret_20`, `volatility_20`, `rsi_14`... thay phiên nhau | 1,0 đến 1,2 |
+| 9/4/2025: cả thị trường rơi trong một tuần | `ret_5`, `market_ret_5`, `rsi_14` | 1,0 đến 1,2 |
+| Tháng 1 và 2/2026: có tuần BID và VCB tăng khoảng 30% trong khi VRE giảm 12% | `excess_ret_5`, `excess_ret_20` | 1,0 đến 1,2 |
+| Lỗi nhân 100 | chỉ `ret_60` | **36** |
+
+Hai trường hợp này cần hai cách xử lý ngược nhau, nên đây là câu hỏi đầu tiên phải trả lời:
+
+| | Thị trường đổi thật | Feature bị lỗi |
+|---|---|---|
+| Dấu hiệu | Vượt một chút, nhiều feature liên quan cùng đổi, và tin tức cũng nói vậy | Vượt rất xa, hoặc `flat`, thường chỉ một feature. Hay bắt đầu ngay sau khi đổi code |
+| Việc cần làm | Tin dự đoán ít hơn. Cân nhắc train lại để model học tình hình mới | **Sửa code hoặc dữ liệu.** Đừng train lại |
+
+Train lại khi feature đang lỗi là sai lầm nặng: model mới sẽ học chính dữ liệu hỏng.
+
+## Vì sao phải cất một bản lúc train?
+
+File `features.parquet` mỗi tối có đủ 10 năm lịch sử, nên trông như có thể lấy luôn nó làm mốc. Không được: nó được **tính lại từ đầu mỗi tối bằng code hiện tại**. Code sai thì cả 10 năm trong đó cũng sai theo, hai bên lại giống nhau, và kiểm tra báo `usual`.
+
+Vì vậy `train` cất một bản data mà model đã học, tên `reference.parquet`, cạnh model trong MLflow. Mỗi version có bản của mình, và không ai tính lại nó nữa.
+
+## Đọc trang Grafana
+
+<http://grafana.localhost/d/model>
+
+| Ô | Cho biết |
+|---|---|
+| **Unusual features** | Bao nhiêu feature của phiên mới nhất khác thường. Bình thường là 0 |
+| **Session compared** | Phiên nào, và so với data của version nào: version đã dự đoán phiên đó, không phải `champion` hiện tại. Phiên không mới lên sau mỗi ngày giao dịch nghĩa là kiểm tra đã ngừng chạy |
+| **Do the features look like what the model learned?** | Từng feature, cái xa nhất ở trên cùng. Thanh đầy 100% là chạm giới hạn |
+
+## Khác gì với hai phép kiểm tra kia
+
+| Câu hỏi | Phép kiểm tra | Biết khi nào |
+|---|---|---|
+| Đầu vào có giống lúc model học không? | Drift | Ngay tối đó |
+| API có nói đúng lời model không? | [skew](skew.md) | Ngay tối đó |
+| Model đoán có đúng không? | [chấm điểm](scoring.md) | Sau vài tháng |
+
+Drift **không** nói model đoán sai. Nó chỉ nói model đang bị hỏi những điều khác với cái nó đã học. Ngược lại, không có drift cũng không bảo đảm model đoán đúng.
+
+Tự thử: [bài 18 của sổ tay](commands.md#tự-thực-hành). Code: [drift.py](../../src/stock_prediction/drift.py).

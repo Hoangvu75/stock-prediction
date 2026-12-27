@@ -8,7 +8,7 @@
 | `ingest` | `ingest` | Tải giá |
 | `prepare` | `dvc add`, `dvc repro` | Kiểm tra giá, tính feature, chấm điểm, mua bán thử |
 | `snapshot` | `git commit`, `dvc push`, `git push` | Cất đúng bộ dữ liệu này lại |
-| `train` | `train` | Ra một version mới trên MLflow |
+| `train` | `train` | Ra một version mới trên MLflow, kèm bản data nó đã học để sau này [so drift](drift.md) |
 | `gate` | `gate` | Kiểm tra version đó |
 | `propose` | sửa `staging.yaml` và `prod.yaml`, mở pull request | Mở pull request, viết sẵn phần so sánh với `champion` |
 

@@ -371,7 +371,7 @@ Ghi chú: [notes/weekly-pipeline.md](notes/weekly-pipeline.md#đọc-pull-reques
 |---|---|---|
 | 1. Chấm điểm dự đoán | Mỗi tối, phiên nào vừa có đáp án thì chấm, theo từng version. Trang Grafana cho thấy điểm và điểm đó đáng tin đến đâu | ✅ |
 | 2. Giữ lại những gì API đã trả lời | Chép `prediction_log` sang R2, vì PostgreSQL không có backup. Kiểm tra API và pipeline có nói cùng một con số không | ✅ |
-| 3. Phát hiện drift | Evidently so dữ liệu mỗi ngày với dữ liệu lúc train | |
+| 3. Phát hiện drift | So feature mỗi tối với dữ liệu mà model đã học. Còn lại: báo cáo Evidently để xem kỹ từng feature | Đang làm |
 | 4. Cảnh báo | Drift, dữ liệu cũ, API chậm hoặc lỗi. Cảnh báo nào cũng phải có việc để làm | |
 | 5. Train lại khi cần | Drift thì chạy pipeline train sớm, không chờ cuối tuần. Model mới vẫn phải qua gate và pull request | |
 | 6. Tập xử lý sự cố | Bạn chỉ nhận được triệu chứng, tự tìm nguyên nhân | |
@@ -394,6 +394,15 @@ Ghi chú: [notes/scoring.md](notes/scoring.md).
 - Nó không thấy feature sai từ gốc: khi đó cả hai bên cùng sai. Việc đó để phần 3.
 
 Ghi chú: [notes/skew.md](notes/skew.md).
+
+**Phần 3, phát hiện drift.**
+
+- `train` cất bản data đã học (`reference.parquet`) cạnh model trong MLflow. Mốc so sánh phải là bản đã cất: tính lại lịch sử bằng code đang lỗi thì hai bên cùng sai và lại khớp nhau.
+- Bước `check-drift` đo khoảng cách Wasserstein của từng feature mỗi tối. Giới hạn lấy từ chính các phiên đã học, vì ngưỡng mặc định của Evidently báo động 246 trên 246 tối.
+- Drift chỉ báo tin, không làm pipeline dừng lại.
+- Con số hằng tối do code của project tính, không phải Evidently: bản mới nhất của Evidently (0.7.23) chưa chạy được với pandas 3.1. Evidently sẽ chạy riêng để vẽ báo cáo.
+
+Ghi chú: [notes/drift.md](notes/drift.md).
 
 **Xong khi:** bơm dữ liệu lệch vào thì có cảnh báo, pipeline train chạy và tạo pull request.
 
