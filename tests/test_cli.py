@@ -1169,6 +1169,67 @@ def test_check_drift_from_features_exits_when_the_reference_is_missing(
     assert "no copy of the data it learned from" in caplog.text
 
 
+def test_check_drift_from_a_source_exports_when_asked(
+    db: object,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import psycopg
+
+    from tests.test_drift import fake_learned, prepare_store, reference_frame
+
+    connection = db
+    assert isinstance(connection, psycopg.Connection)
+    reference = reference_frame()
+    day = date(2026, 1, 2)
+    store = tmp_path / "store"
+    export = tmp_path / "export"
+    prepare_store(connection, store, reference, [(day, 8)])
+    fake_learned(monkeypatch, reference)
+    monkeypatch.setattr(psycopg, "connect", lambda **kwargs: HeldConnection(connection))
+    monkeypatch.setattr(
+        "sys.argv",
+        ["prog", "check-drift", "--source", str(store), "--export", str(export)],
+    )
+
+    cli.main()
+
+    assert (export / day.isoformat() / "compared.parquet").is_file()
+    assert (export / "references" / "8.parquet").is_file()
+
+
+def test_check_drift_from_features_exports_when_asked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reference = write_drift_features(tmp_path)
+    export = tmp_path / "export"
+    monkeypatch.setattr("stock_prediction.registry.champion", lambda: 8)
+    monkeypatch.setattr("stock_prediction.registry.learned_from", lambda version: reference)
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "prog",
+            "check-drift",
+            "--features-dir",
+            str(tmp_path),
+            "--universe",
+            str(tmp_path / "universe.yaml"),
+            "--export",
+            str(export),
+        ],
+    )
+
+    cli.main()
+
+    sessions = [path for path in export.iterdir() if path.is_dir() and path.name != "references"]
+    assert len(sessions) == 1
+    session = pd.read_parquet(sessions[0] / "session.parquet")
+    compared = pd.read_parquet(sessions[0] / "compared.parquet")
+    assert "symbol" in session.columns
+    assert set(compared["model_version"]) == {8}
+    assert (export / "references" / "8.parquet").is_file()
+
+
 def test_promote_of_the_champion_asks_the_server_nothing(
     ready: tuple[int, str, TestClient],
     monkeypatch: pytest.MonkeyPatch,

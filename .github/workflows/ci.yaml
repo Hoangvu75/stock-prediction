@@ -27,6 +27,8 @@ jobs:
       - run: uv run --no-sync ruff check --output-format=github
       - run: uv run --no-sync ruff format --check
       - run: uv run --no-sync mypy
+      - run: uv sync --locked --project reports
+      - run: uv run --directory reports --no-sync mypy --strict
 
   test:
     runs-on: ubuntu-24.04
@@ -59,6 +61,19 @@ jobs:
       - run: uv sync --locked
       - run: uv run --no-sync pytest
 
+  reports:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - run: uv sync --locked --project reports
+      - run: uv run --directory reports --no-sync pytest
+
   secrets:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -90,7 +105,7 @@ jobs:
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
 
   image:
-    needs: [lint, test, secrets]
+    needs: [lint, test, reports, secrets]
     # The docs are not in the image
     if: needs.secrets.outputs.code == 'true'
     runs-on: ubuntu-24.04
@@ -101,8 +116,9 @@ jobs:
     strategy:
       matrix:
         include:
-          - {variant: app, suffix: ""}
-          - {variant: training, suffix: -training}
+          - {variant: app, suffix: "", context: .}
+          - {variant: training, suffix: -training, context: .}
+          - {variant: reports, suffix: -reports, context: reports}
     env:
       IMAGE: ghcr.io/hoangvu75/stock-prediction:${{ github.sha }}${{ matrix.suffix }}
       TRIVY_VERSION: 0.77.0
@@ -115,7 +131,7 @@ jobs:
       # The cache keeps the layer with the libraries identical, so that a new image is a small download
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          context: .
+          context: ${{ matrix.context }}
           build-args: |
             GIT_COMMIT=${{ github.sha }}
             VARIANT=${{ matrix.variant }}
@@ -124,9 +140,12 @@ jobs:
           provenance: false
           cache-from: type=gha,scope=${{ matrix.variant }}
           cache-to: type=gha,scope=${{ matrix.variant }},mode=max
-      - run: tests/image.sh "$IMAGE" "$GITHUB_SHA"
+      - if: matrix.variant != 'reports'
+        run: tests/image.sh "$IMAGE" "$GITHUB_SHA"
       - if: matrix.variant == 'training'
         run: tests/image-training.sh "$IMAGE"
+      - if: matrix.variant == 'reports'
+        run: tests/image-reports.sh "$IMAGE"
       - name: Install Trivy
         run: |
           curl -fsSL -o trivy.tar.gz \

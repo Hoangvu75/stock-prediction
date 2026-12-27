@@ -8,6 +8,7 @@ dist/
 .ruff_cache/
 .coverage
 coverage.xml
+/reports/.venv/
 
 # Data and models: versioned with DVC, never committed to Git
 /data/**

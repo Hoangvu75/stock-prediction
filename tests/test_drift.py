@@ -422,3 +422,52 @@ def test_another_role_can_select_the_drift_table(
             )
         )
         db.execute(sql.SQL("DROP ROLE {}").format(sql.Identifier(role)))
+
+
+def test_export_writes_the_session_the_comparison_and_the_reference_once(
+    db: psycopg.Connection[tuple[object, ...]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reference = reference_frame()
+    first, second = date(2026, 1, 2), date(2026, 1, 5)
+    store = tmp_path / "store"
+    export = tmp_path / "export"
+    prepare_store(db, store, reference, [(first, 8), (second, 8)])
+    fake_learned(monkeypatch, reference)
+
+    drift.check(str(store), db, export)
+
+    for day in (first, second):
+        session = pd.read_parquet(export / day.isoformat() / "session.parquet")
+        compared = pd.read_parquet(export / day.isoformat() / "compared.parquet")
+        assert list(session.columns) == ["symbol", *FEATURES]
+        assert "date" not in session.columns
+        assert "day_of_week" not in session.columns
+        assert list(compared["feature"]) == list(FEATURES)
+        assert set(compared["model_version"]) == {8}
+        assert "verdict" in compared.columns
+    learned = pd.read_parquet(export / "references" / "8.parquet")
+    assert list(learned.columns) == ["symbol", "date", *FEATURES]
+    assert len(learned) == len(reference)
+    assert {path.name for path in (export / "references").iterdir()} == {"8.parquet"}
+
+
+def test_a_session_that_could_not_be_compared_exports_nothing(
+    db: psycopg.Connection[tuple[object, ...]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reference = reference_frame()
+    first, second = date(2026, 1, 2), date(2026, 1, 5)
+    store = tmp_path / "store"
+    export = tmp_path / "export"
+    prepare_store(db, store, reference, [(first, 1), (second, 8)])
+    fake_learned(monkeypatch, reference, missing={1})
+
+    drift.check(str(store), db, export)
+
+    assert not (export / first.isoformat()).exists()
+    assert (export / second.isoformat() / "session.parquet").is_file()
+    assert (export / "references" / "8.parquet").is_file()
+    assert not (export / "references" / "1.parquet").exists()
