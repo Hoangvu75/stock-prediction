@@ -3,6 +3,7 @@
 import argparse
 import json
 import logging
+import os
 from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime, time
 from itertools import takewhile
@@ -262,6 +263,59 @@ def _model_client(url: str, host: str | None) -> httpx.Client:
     )
 
 
+def _latest(args: argparse.Namespace) -> pd.DataFrame:
+    """Features of the last session, members of the index only."""
+    features = pd.read_parquet(args.features_dir / "features.parquet")
+    session = features["date"].max()
+    members = Universe.load(args.universe).members(session.date())
+    on_day = (features["date"] == session) & features["symbol"].isin(members)
+    latest: pd.DataFrame = features[on_day]
+    return latest
+
+
+def propose(args: argparse.Namespace) -> None:
+    from stock_prediction.proposal import ProposalError, review, sign_in
+    from stock_prediction.proposal import propose as open_pull
+    from stock_prediction.registry import GateNotPassedError, champion_or_none, check_gate
+
+    try:
+        check_gate(args.version)
+    except GateNotPassedError as error:
+        logger.error("%s", error)
+        raise SystemExit(1) from None
+    if champion_or_none() == args.version:
+        logger.info("version %d is the champion already", args.version)
+        return
+    app_id = os.environ.get("GITHUB_APP_ID", "")
+    private_key = os.environ.get("GITHUB_APP_PRIVATE_KEY", "")
+    if not args.dry_run:
+        missing = [
+            name
+            for name, value in (
+                ("GITHUB_APP_ID", app_id),
+                ("GITHUB_APP_PRIVATE_KEY", private_key),
+            )
+            if not value
+        ]
+        if missing:
+            logger.error("missing %s", " and ".join(missing))
+            raise SystemExit(1)
+    text = review(args.version, _latest(args))
+    if args.dry_run:
+        logger.info("%s", text)
+        return
+    try:
+        with sign_in(app_id, private_key) as github:
+            url = open_pull(github, args.version, text)
+    except (ProposalError, httpx.HTTPError) as error:
+        logger.error("%s", error)
+        raise SystemExit(1) from None
+    if url is None:
+        logger.info("version %d is in staging and prod already", args.version)
+    else:
+        logger.info("%s", url)
+
+
 def smoke_test(args: argparse.Namespace) -> None:
     from stock_prediction.online import MaterializeError, latest_features
     from stock_prediction.registry import pass_staging, set_staging
@@ -344,10 +398,8 @@ def promote(args: argparse.Namespace) -> None:
 def predict(args: argparse.Namespace) -> None:
     from stock_prediction.registry import champion, predict_with
 
-    features = pd.read_parquet(args.features_dir / "features.parquet")
-    session = features["date"].max()
-    members = Universe.load(args.universe).members(session.date())
-    latest = features[(features["date"] == session) & features["symbol"].isin(members)]
+    latest = _latest(args)
+    session = latest["date"].max()
     predictions = predict_with(champion(), latest).sort_values("prediction", ascending=False)
     write_atomically(predictions, args.output_dir / f"{session.date()}.parquet")
     logger.info(
@@ -537,6 +589,15 @@ def build_parser() -> argparse.ArgumentParser:
     command.add_argument("--version", type=int, required=True)
     command.add_argument("--features-dir", type=Path, default=Path("data/features"))
     command.set_defaults(run=gate)
+
+    command = commands.add_parser(
+        "propose", help="open a pull request that puts a version in staging and prod"
+    )
+    command.add_argument("--version", type=int, required=True)
+    command.add_argument("--features-dir", type=Path, default=Path("data/features"))
+    command.add_argument("--universe", type=Path, default=Path("config/universe.yaml"))
+    command.add_argument("--dry-run", action="store_true", help="log the review and stop")
+    command.set_defaults(run=propose)
 
     command = commands.add_parser("smoke-test", help="check a version that staging just deployed")
     command.add_argument("--version", type=int, required=True)
