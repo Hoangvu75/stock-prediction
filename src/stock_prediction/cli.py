@@ -547,6 +547,29 @@ def check_answers(args: argparse.Namespace) -> None:
         raise SystemExit(1) from None
 
 
+def check_drift(args: argparse.Namespace) -> None:
+    import psycopg
+
+    from stock_prediction.drift import DriftError, Normal, as_table, check, report
+    from stock_prediction.online import MaterializeError
+    from stock_prediction.registry import NoReferenceError, champion, learned_from
+
+    try:
+        if args.source:
+            with psycopg.connect(autocommit=True) as connection:
+                check(args.source, connection)
+            return
+        version = champion()
+        session = _latest(args)
+        compared = Normal.of(learned_from(version)).compare(session)
+        day = pd.Timestamp(session["date"].max()).date()
+        report(day, version, compared)
+        logger.info("farthest from usual first:\n%s", as_table(compared))
+    except (MaterializeError, NoReferenceError, DriftError) as error:
+        logger.error("%s", error)
+        raise SystemExit(1) from None
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="stock-prediction")
     commands = parser.add_subparsers(required=True)
@@ -733,6 +756,19 @@ def build_parser() -> argparse.ArgumentParser:
     )
     command.add_argument("--source", required=True, help="s3:// or a folder of sessions")
     command.set_defaults(run=check_answers)
+
+    command = commands.add_parser(
+        "check-drift", help="compare the features of a session with what the model learned from"
+    )
+    source = command.add_mutually_exclusive_group(required=True)
+    source.add_argument("--source", help="s3:// or a folder of sessions")
+    source.add_argument(
+        "--features-dir",
+        type=Path,
+        help="compare the latest session here with the champion, and only print",
+    )
+    command.add_argument("--universe", type=Path, default=Path("config/universe.yaml"))
+    command.set_defaults(run=check_drift)
     return parser
 
 
