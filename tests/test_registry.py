@@ -1,6 +1,7 @@
 from datetime import datetime, tzinfo
 from functools import partial
 from pathlib import Path
+from urllib.parse import unquote, urlparse
 
 import mlflow
 import numpy as np
@@ -251,3 +252,32 @@ def test_without_a_commit_only_the_version_counts(
     registry.set_staging(version, "passed")
 
     registry.check_staging(version)
+
+
+@pytest.mark.usefixtures("code_state")
+def test_a_trained_version_keeps_the_rows_it_learned_from(data: pd.DataFrame) -> None:
+    version = register_lightgbm(data)
+
+    learned = registry.learned_from(version)
+
+    assert list(learned.columns) == ["symbol", "date", *FEATURES]
+    pd.testing.assert_frame_equal(
+        learned.reset_index(drop=True),
+        data.loc[:, ["symbol", "date", *FEATURES]].reset_index(drop=True),
+    )
+
+
+@pytest.mark.usefixtures("code_state")
+def test_a_run_without_the_reference_raises(data: pd.DataFrame) -> None:
+    version = register_lightgbm(data)
+    client = mlflow.MlflowClient()
+    run_id = client.get_model_version(registry.MODEL_NAME, str(version)).run_id
+    assert run_id is not None
+    folder = Path(unquote(urlparse(client.get_run(run_id).info.artifact_uri).path))
+    (folder / registry.REFERENCE).unlink()
+
+    with pytest.raises(
+        registry.NoReferenceError,
+        match=f"version {version} has no reference.parquet",
+    ):
+        registry.learned_from(version)

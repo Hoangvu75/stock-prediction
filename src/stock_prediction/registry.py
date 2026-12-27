@@ -4,6 +4,7 @@ from collections.abc import Callable
 from datetime import datetime
 from importlib.metadata import version as installed_version
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import mlflow
 import pandas as pd
@@ -23,6 +24,7 @@ SINCE_TAG = "champion_since"
 GATE_TAG = "gate"
 GATE_PASSED = "passed"
 STAGING_TAG = "staging"
+REFERENCE = "reference.parquet"
 
 
 class UncommittedCodeError(Exception):
@@ -39,6 +41,10 @@ class GateNotPassedError(Exception):
 
 class StagingNotPassedError(Exception):
     """The version has not passed in staging, so it may not go to production."""
+
+
+class NoReferenceError(Exception):
+    """The run of this version has no copy of the data it learned from."""
 
 
 def _requirements(*packages: str) -> list[str]:
@@ -98,9 +104,18 @@ def train_and_register(
         mlflow.log_params(
             {"train_start": data["date"].min().date(), "train_end": data["date"].max().date()}
         )
+        _log_reference(data)
         # With a signature the model rejects input with missing columns or wrong types
         example = data.head()
         return _register(model, infer_signature(example[list(FEATURES)], model.predict(example)))
+
+
+def _log_reference(data: pd.DataFrame) -> None:
+    """Keep the features, so that later sessions can be compared with them."""
+    with TemporaryDirectory() as folder:
+        path = Path(folder) / REFERENCE
+        data.loc[:, ["symbol", "date", *FEATURES]].to_parquet(path, index=False)
+        mlflow.log_artifact(str(path))
 
 
 def set_staging(version: int, verdict: str) -> None:
@@ -178,13 +193,31 @@ def champion() -> int:
     return int(mlflow.MlflowClient().get_model_version_by_alias(MODEL_NAME, CHAMPION).version)
 
 
-def learned_until(version: int) -> pd.Timestamp:
-    """The last session this version was trained on."""
+def _run_of(version: int) -> tuple[mlflow.MlflowClient, str]:
     client = mlflow.MlflowClient()
     run_id = client.get_model_version(MODEL_NAME, str(version)).run_id
     if run_id is None:
         raise ValueError(f"version {version} has no run")
+    return client, run_id
+
+
+def learned_until(version: int) -> pd.Timestamp:
+    """The last session this version was trained on."""
+    client, run_id = _run_of(version)
     return pd.Timestamp(client.get_run(run_id).data.params["train_end"])
+
+
+def learned_from(version: int) -> pd.DataFrame:
+    """The features this version learned from, as they were when it was trained."""
+    client, run_id = _run_of(version)
+    names = {artifact.path for artifact in client.list_artifacts(run_id)}
+    if REFERENCE not in names:
+        raise NoReferenceError(f"the run of version {version} has no {REFERENCE}")
+    with TemporaryDirectory() as folder:
+        path = mlflow.artifacts.download_artifacts(
+            run_id=run_id, artifact_path=REFERENCE, dst_path=folder
+        )
+        return pd.read_parquet(path)
 
 
 def champion_at(moment: datetime) -> int:
