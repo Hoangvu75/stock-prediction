@@ -23,6 +23,7 @@ MLflow chạy trên cluster, nên máy phải bật cluster và đặt biến `M
 | [10. Hỏi model đang chạy](#10-hỏi-model-đang-chạy) | `curl .../v1/models/vn30-return-5d` |
 | [11. Tra một mã](#11-tra-một-mã-trong-online-store) | `psql store -c "select ..."` |
 | [12. Hỏi API](#12-hỏi-api-và-xem-nó-đã-trả-lời-gì) | `curl http://api.localhost/predictions/BSR` |
+| [13. Model còn đoán tốt không?](#13-model-còn-đoán-tốt-không) | <http://grafana.localhost/d/model> |
 
 Cluster tự dự đoán mỗi tối, và mỗi thứ Bảy tự làm việc 2 cùng phần `train`, `gate` của việc 3. Phần còn lại là của bạn: quyết định dùng model nào, xử lý khi hỏng, và thử cải tiến. Bạn chỉ còn tự gõ việc 2 và 3 khi luyện tập hoặc khi thử ý tưởng mới.
 
@@ -253,6 +254,7 @@ Hoặc xem trên <http://workflows.localhost>. Trên trang đó bạn cũng ch�
 | `publish`, `published`, `publish-backfill` | `AccessDenied`: token R2 thiếu quyền ghi hoặc sai bucket | Sửa quyền của token trên Cloudflare. Nếu token đổi key thì cập nhật secret `pipeline/r2` trong Vault |
 | `materialize`, `materialize-backfill` | PostgreSQL không trả lời, hoặc một phiên trên R2 bị hỏng, log ghi rõ phiên nào | Dự đoán đã nằm trên R2, không mất gì. Lần chạy sau tự chép bù. Muốn chép ngay thì xem [mục 11](#11-tra-một-mã-trong-online-store) |
 | `backfill` | `no version was the champion at ...`: không biết tối hôm đó version nào là `champion` | Dự đoán hôm nay đã lưu xong, không gấp. Xem tag `champion_since` của các version trên MLflow |
+| `score` | PostgreSQL hoặc MLflow không trả lời | Không gấp. Lần chạy sau chấm lại tất cả các phiên |
 
 **Chạy lại bằng tay**, trong tối hôm đó:
 
@@ -370,6 +372,25 @@ Cột `answered_at` là giờ UTC, cộng 7 tiếng thì ra giờ Việt Nam. Ho
 | `404` | Mã không có trong phiên mới nhất | Kiểm tra mã có thuộc VN30 không |
 | `502` | Model server từ chối feature: thường là model và feature không khớp nhau | `kubectl -n prod logs deploy/prediction-api`, log ghi rõ feature nào |
 | `503` | PostgreSQL hoặc model server không trả lời | Câu trả lời ghi rõ bên nào. `kubectl -n prod get pod` |
+
+## 13. Model còn đoán tốt không?
+
+Mở <http://grafana.localhost/d/model>, xem bảng **Is the score still as usual?** và đọc dòng dài nhất đã đủ phiên:
+
+| Bạn thấy | Làm gì |
+|---|---|
+| `too early` | Chưa đủ phiên để kết luận. Không cần làm gì |
+| `as usual` | Bình thường, kể cả khi điểm là số âm |
+| `unusually low` ở dòng 20 phiên | Khoảng 20 lần thì có 1 lần do may rủi. Theo dõi tiếp |
+| `unusually low` ở dòng 60 phiên trở lên | Kiểm tra dữ liệu đầu vào, và xem điểm có giảm đúng lúc đổi version không |
+
+Xem điểm của lần chạy gần nhất bằng lệnh:
+
+```sh
+argo -n pipeline logs @latest | grep score-
+```
+
+Vì sao phải nhiều phiên như vậy, và khi nào thì **không** cần chờ: [scoring.md](scoring.md).
 
 ## Tự thực hành
 
@@ -716,6 +737,33 @@ Bước 3: lệnh dừng với `version 4 has not passed the gate`. Không có g
 
 </details>
 
+**Bài 16. Model hỏng, hay chỉ xui?** Đọc [scoring.md](scoring.md) trước, rồi mở <http://grafana.localhost/d/model>.
+
+1. Trên trang có 1 phiên đang chờ đáp án: tối 25/12. **Đoán trước**: đến hết tối thứ Năm 07/01/2027, bao nhiêu phiên có đáp án? (01/01 thị trường nghỉ.)
+2. Mỗi tình huống dưới đây, chọn một trong ba: **không làm gì**, **kiểm tra dữ liệu và lịch sử đổi version**, hoặc **so với version trước ngay tối nay**.
+
+   | | 20 phiên | 60 phiên | 120 phiên | Tối nay |
+   |---|---|---|---|---|
+   | a | −0,09 | +0,03 | +0,05 | Bình thường |
+   | b | −0,12 | −0,08 | +0,01 | Bình thường |
+   | c | +0,05 | +0,04 | +0,04 | Cả 30 mã bị đoán giảm 8% |
+
+3. Ở tình huống b, đồng nghiệp muốn quay về version trước ngay. Khi nào thì việc đó có ích?
+
+Đạt khi: trả lời được câu 2 và nói rõ mỗi lựa chọn dựa vào con số nào.
+
+<details><summary>Đáp án</summary>
+
+1. Bốn phiên: 25/12, 28/12, 29/12 và 30/12. Tối 04/01 có đáp án của 25/12, và mỗi phiên sau đó có thêm một.
+
+2. - a: không làm gì. −0,09 trên 20 phiên vẫn trong khoảng thường gặp, và hai dòng dài hơn đều ổn.
+   - b: kiểm tra. −0,08 trên 60 phiên thấp hơn khoảng thường gặp (từ −0,06). Dòng 120 phiên chưa xấu vì nó còn lẫn các phiên tốt cũ.
+   - c: so ngay tối nay. Điểm vẫn đẹp vì điểm luôn nói về quá khứ, ít nhất là 5 phiên trước.
+
+3. Khi điểm bắt đầu giảm đúng lúc đổi version. Nếu giảm từ trước đó thì version trước cũng đoán kém như vậy.
+
+</details>
+
 ## Thông báo hay gặp
 
 | Thông báo | Nghĩa là gì | Cách xử lý |
@@ -726,6 +774,8 @@ Bước 3: lệnh dừng với `version 4 has not passed the gate`. Không có g
 | `version N has not passed in staging` | Version chưa chạy đúng ở staging. Trong ngoặc là lý do: `not checked`, `checking` hoặc `failed` | [Mục 3](#3-ra-model-mới), bước 2 |
 | `this image (commit ...) has not passed in staging yet` | Code mới vừa được đưa lên, production đang chờ staging thử xong | Không cần làm gì, nó tự đi tiếp sau một phút. Lâu hơn thì đọc log của `smoke-test` |
 | `version N is the champion already` | `propose` không có gì để đề xuất, production đang chạy đúng version đó | Không cần làm gì |
+| `no answer is known yet` | Bước `score` chưa có gì để chấm: chưa phiên nào đủ 5 phiên | Không cần làm gì |
+| `... may have seen the answer` | Phiên đó được đoán bằng model đã học đáp án của nó, nên không được chấm | [Phiên nào không được chấm](scoring.md#phiên-nào-không-được-chấm) |
 | `production follows Git: ...` | Bạn vừa gõ `promote` bằng tay | [Mục 3](#3-ra-model-mới), bước 3 |
 | `Retrying (Retry(total=...` lặp lại mãi | Không gọi được MLflow server | `Ctrl+C`, bật Docker rồi chạy `./bootstrap/up.sh` trong repo gitops |
 | `Registered model alias champion not found` | Chưa version nào lên production | Mở `model-prod` trên Argo CD xem nó dừng ở đâu |

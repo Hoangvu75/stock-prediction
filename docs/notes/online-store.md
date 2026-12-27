@@ -35,6 +35,8 @@ Bước này chép phiên hôm nay trước. Sau đó nó so hai bên và chép 
 |---|---|---|
 | `features` | Một mã, một phiên | `symbol`, `session`, `features` (18 con số, dạng JSON) |
 | `predictions` | Một mã, một phiên | `symbol`, `session`, `prediction`, `model_version` |
+| `outcomes` | Một mã, một phiên đã có đáp án | `symbol`, `session`, `actual`: giá thật sự đã tăng hay giảm bao nhiêu |
+| `scores` | Một phiên, một version | `rank_ic`, `mae` và vài con số khác: [scoring.md](scoring.md) |
 
 Database này còn có bảng `prediction_log`, do API ghi. Nó không phải bản sao mà là bản gốc: [prediction-api.md](prediction-api.md#prediction-log-vì-sao-phải-ghi-lại).
 
