@@ -31,6 +31,21 @@ CREATE TABLE IF NOT EXISTS prediction_log (
 )
 """
 
+# The pipeline owns the database and is the only reader of the log
+_GRANT = """
+DO $$
+DECLARE
+    owner name;
+BEGIN
+    SELECT pg_catalog.pg_get_userbyid(datdba) INTO owner
+    FROM pg_catalog.pg_database
+    WHERE datname = current_database();
+    EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I', current_schema(), owner);
+    EXECUTE format('GRANT SELECT ON %I.prediction_log TO %I', current_schema(), owner);
+END
+$$
+"""
+
 # Always one row: the latest session of any symbol, and this symbol's features if it has them
 _LATEST = """
 SELECT latest.session, held.features
@@ -55,6 +70,7 @@ def _prepare(connection: psycopg.Connection[Any]) -> None:
     with connection.transaction():
         connection.execute("SELECT pg_advisory_xact_lock(%s)", (_LOCK,))
         connection.execute(_LOG)
+        connection.execute(_GRANT)
 
 
 def connection_pool(kwargs: Mapping[str, object] | None = None) -> ConnectionPool:
