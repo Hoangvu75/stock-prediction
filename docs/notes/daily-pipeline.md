@@ -4,13 +4,13 @@
 
 | Bước | Lệnh tương ứng | Làm gì |
 |---|---|---|
-| `trading-day` | không có | Hỏi DNSE hôm nay sàn có mở cửa không. Không mở thì dừng, và đó là một lần chạy thành công |
+| `trading-day` | không có | Hỏi DNSE hôm nay sàn có mở cửa không, và phiên kế tiếp là ngày nào. Hôm nay không mở thì dừng, và đó là một lần chạy thành công |
 | `ingest` | `ingest` | Tải lại toàn bộ giá từ 2016 đến hôm nay |
 | `validate` | `validate` | Kiểm tra giá |
 | `features` | `features` | Tính feature |
 | `predict` | `predict` | Lấy `champion` từ MLflow, dự đoán lợi suất 5 phiên tới |
 | `publish` | không có | Cất giá, feature và dự đoán lên R2 |
-| `materialize` | `materialize` | Chép feature và dự đoán từ R2 sang PostgreSQL, để tra một mã thật nhanh. Vì sao cần: [online-store.md](online-store.md) |
+| `materialize` | `materialize` | Chép feature và dự đoán từ R2 sang PostgreSQL, để tra một mã thật nhanh. Vì sao cần: [online-store.md](online-store.md). Ghi luôn phiên kế tiếp, để biết khi nào feature [hết hạn](alerts.md#featurestooold) |
 | `published`, `backfill`, `publish-backfill`, `materialize-backfill` | `backfill` | Tìm các phiên trước đây chưa có dự đoán, dự đoán bù, cất lên R2 rồi chép sang PostgreSQL |
 | `score` | `score` | So các dự đoán cũ với giá thật, khi đã đủ 5 phiên: [scoring.md](scoring.md) |
 | `save-answers`, `check-answers` | `save-answers`, `check-answers` | Chép những gì API đã trả lời sang R2, và tính lại từng câu để so: [skew.md](skew.md) |
@@ -81,7 +81,7 @@ Khi dừng hẳn, cảnh báo `PipelineFailed` hiện trên Grafana cho đến k
 
 ## Nếu máy tắt lúc 19:00
 
-Bật máy trước 23:30 thì pipeline vẫn chạy trong tối đó. Muộn hơn thì phiên ấy bị bỏ lỡ, Grafana hiện cảnh báo `PipelineDidNotRun`, và lần chạy kế tiếp sẽ tự bù. Bạn không phải làm gì.
+Bật máy trước 23:30 thì pipeline vẫn chạy trong tối đó. Muộn hơn thì phiên ấy bị bỏ lỡ, Grafana hiện cảnh báo `PipelineDidNotRun` rồi [`FeaturesTooOld`](alerts.md#featurestooold), và lần chạy kế tiếp sẽ tự bù. Bạn không phải làm gì.
 
 ## Chạy bù (backfill)
 

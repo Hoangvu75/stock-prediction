@@ -1,6 +1,6 @@
 # Stock Prediction MLOps: kế hoạch
 
-Cập nhật: 2026-12-27. Trạng thái: **đang làm Phase 5, xong 3 trên 6 phần**. Xem [bảng tiến độ](#đang-ở-đâu).
+Cập nhật: 2026-12-27. Trạng thái: **đang làm Phase 5, xong 4 trên 6 phần**. Xem [bảng tiến độ](#đang-ở-đâu).
 
 ## 1. Mục tiêu
 
@@ -372,7 +372,7 @@ Ghi chú: [notes/weekly-pipeline.md](notes/weekly-pipeline.md#đọc-pull-reques
 | 1. Chấm điểm dự đoán | Mỗi tối, phiên nào vừa có đáp án thì chấm, theo từng version. Trang Grafana cho thấy điểm và điểm đó đáng tin đến đâu | ✅ |
 | 2. Giữ lại những gì API đã trả lời | Chép `prediction_log` sang R2, vì PostgreSQL không có backup. Kiểm tra API và pipeline có nói cùng một con số không | ✅ |
 | 3. Phát hiện drift | So feature mỗi tối với dữ liệu mà model đã học, và vẽ báo cáo Evidently để xem kỹ từng feature | ✅ |
-| 4. Cảnh báo | Drift, dữ liệu cũ, API chậm hoặc lỗi. Cảnh báo nào cũng phải có việc để làm | |
+| 4. Cảnh báo | Drift, dữ liệu cũ, API chậm hoặc lỗi. Cảnh báo nào cũng phải có việc để làm | ✅ |
 | 5. Train lại khi cần | Drift thì chạy pipeline train sớm, không chờ cuối tuần. Model mới vẫn phải qua gate và pull request | |
 | 6. Tập xử lý sự cố | Bạn chỉ nhận được triệu chứng, tự tìm nguyên nhân | |
 
@@ -404,6 +404,15 @@ Ghi chú: [notes/skew.md](notes/skew.md).
 - Phép kiểm tra không thấy con số sai mà trông bình thường, ví dụ một feature bị đảo dấu. Việc đó là của test.
 
 Ghi chú: [notes/drift.md](notes/drift.md).
+
+**Phần 4, cảnh báo.**
+
+- Bảy cảnh báo trên trang đầu của Grafana. Mỗi cái dẫn tới một mục trong ghi chú, nói phải làm gì.
+- Drift tách làm hai, vì cách xử lý ngược nhau: vượt giới hạn hơn 1,5 lần là lỗi, kêu ngay; vượt nhẹ trong 3 của 5 tối gần nhất là thị trường đổi. Ngưỡng do bạn chọn, sau khi thử trên 10 năm.
+- Feature có hạn dùng: đến phiên kế tiếp theo lịch của DNSE. Nhờ vậy cuối tuần và Tết không kêu nhầm.
+- Mất số liệu thì cảnh báo im lặng, nên có một cảnh báo riêng cho việc mất số liệu.
+
+Ghi chú: [notes/alerts.md](notes/alerts.md).
 
 **Xong khi:** bơm dữ liệu lệch vào thì có cảnh báo, pipeline train chạy và tạo pull request.
 
@@ -497,3 +506,4 @@ Ghi chú: [notes/drift.md](notes/drift.md).
 - 2026-12-27: Phase 5, phần 1. Bước `score` chấm dự đoán khi đã có giá thật. Cho nó chấm lại 992 phiên của 2022–2025 thì `rank_ic` trùng tuyệt đối với `evaluate` (0,041709). Đo được vì sao phải kiên nhẫn: model vẫn tốt mà trung bình 20 phiên ra số âm tới 37% số lần, 120 phiên còn 10%. Grafana đọc database bằng tài khoản riêng, chỉ xem được dự đoán và điểm. Phiên đầu tiên có đáp án là 25/12, vào tối 04/01/2027.
 - 2026-12-27: Phase 5, phần 2. Những gì API trả lời được chép sang R2 mỗi tối, và từng câu được tính lại để so với pipeline. Chạy trên 3156 câu thật thì tìm ra đúng một câu sai: FPT, +2,57% thay vì +0,43%, là câu API trả lời trong lúc làm bài 12. Tài khoản của pipeline chỉ đọc được bảng log, không sửa được.
 - 2026-12-27: Phase 5, phần 3. Mỗi tối feature được so với bản data mà model đã học, cất lúc train. Giới hạn lấy từ 2676 phiên cũ: 30 phiên vượt trong 10 năm, gần một nửa là Covid, đều chỉ 1,0 đến 1,2 lần; lỗi nhân 100 thì vượt 36 lần. Trang Evidently vẽ từng feature. Tìm ra chỗ mù khi thử: đảo dấu `ret_5` thì không feature nào bị báo, chỉ test bắt được. Đổi image trong lúc gọi liên tục: 462/462 lượt được trả lời.
+- 2026-12-27: Phase 5, phần 4. Bảy cảnh báo về model và dữ liệu, cái nào cũng nói phải làm gì. Đã gây sự cố trên cluster để thử: 4 cái kêu đúng, 3 cái còn lại mới thử bằng test. Gài 20 lỗi vào các quy tắc thì test bắt được cả 20. Chỉ lộ ra khi lên cluster: operator của PostgreSQL tự thêm một dòng cấu hình, làm Argo CD báo lệch mãi. Đổi image trong lúc gọi liên tục: 1357/1357 lượt được trả lời.

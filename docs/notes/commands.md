@@ -26,6 +26,7 @@ MLflow chạy trên cluster, nên máy phải bật cluster và đặt biến `M
 | [13. Model còn đoán tốt không?](#13-model-còn-đoán-tốt-không) | <http://grafana.localhost/d/model> |
 | [14. API có nói đúng lời model không?](#14-api-có-nói-đúng-lời-model-không) | <http://grafana.localhost/d/model>, ô **Different answers** |
 | [15. Dữ liệu tối nay có gì lạ không?](#15-dữ-liệu-tối-nay-có-gì-lạ-không) | <http://grafana.localhost/d/model>, ô **Unusual features** |
+| [16. Có cảnh báo](#16-có-cảnh-báo) | <http://grafana.localhost> → **View alert rule** → **Runbook URL** |
 
 Cluster tự dự đoán mỗi tối, và mỗi thứ Bảy tự làm việc 2 cùng phần `train`, `gate` của việc 3. Phần còn lại là của bạn: quyết định dùng model nào, xử lý khi hỏng, và thử cải tiến. Bạn chỉ còn tự gõ việc 2 và 3 khi luyện tập hoặc khi thử ý tưởng mới.
 
@@ -442,6 +443,21 @@ argo -n pipeline logs @latest | grep stock_prediction
 ```
 
 Vì sao cần: [drift.md](drift.md).
+
+## 16. Có cảnh báo
+
+Mở <http://grafana.localhost>. **Critical alerts** thì làm ngay, vì API đang trả lời sai hoặc không trả lời. **Other alerts** thì xem khi rảnh. Bấm **View alert rule** rồi **Runbook URL** để đọc hướng dẫn của cảnh báo đó. Tóm tắt việc đầu tiên phải làm:
+
+| Cảnh báo | Việc đầu tiên | Train lại? |
+|---|---|---|
+| `FeaturesTooOld` | Đọc bước hỏng của `daily` theo [mục 8](#8-pipeline-hằng-ngày), sửa trước 19:00 | Không |
+| `FeatureOutOfRange`, `FeatureStuck` | Tìm lỗi trong code hoặc giá, sửa, chạy lại phiên đó | **Tuyệt đối không** |
+| `MarketChanged` | Xem tin tức có đúng vậy không. Tin dự đoán ít hơn | Cân nhắc |
+| `ApiFails` | `curl http://api.localhost/predictions/BSR`, đọc `detail` | Không |
+| `ApiSlow` | Xem <http://grafana.localhost/d/canary>: model chậm, hay chỗ khác chậm? | Không |
+| `ModelNotMeasured` | `kubectl -n prod get pods` | Không |
+
+Nghĩa của từng cảnh báo, và vì sao ngưỡng là con số đó: [alerts.md](alerts.md).
 
 ## Tự thực hành
 
@@ -964,6 +980,52 @@ git restore src && rm -r /tmp/drift
 2. Không. Đó là mức thay đổi của cả thị trường, nên 30 mã có chung một con số, khoảng −4,8%.
 3. `usual`, 0 feature bị báo. Nhưng cả thị trường giảm 4,8% trong 5 phiên, mà `ret_5` lại cho thấy phần lớn các mã *tăng*. Hai điều đó không thể cùng đúng. Drift không thấy, vì tăng 4% trong một tuần là con số rất bình thường; nó xét từng feature riêng, không so feature này với feature kia.
 4. Test, ngay trước khi merge: `test_hand_computed_values` trượt. Lọt qua đó thì drift không thấy, và phải vài tháng sau điểm mới tụt đủ rõ.
+
+</details>
+
+**Bài 20. Hai cảnh báo cùng kêu.** Đọc [alerts.md](alerts.md) trước. Các lệnh dùng ba phiên 22 đến 24/12, nên hãy làm trước tối thứ Ba 29/12.
+
+**Bước 1.** Mở <http://grafana.localhost>. Ghi lại **Critical alerts** và **Other alerts** đang có gì.
+
+**Bước 2.** Tạo hai chuyện cùng lúc trong bảng `drift`. Lệnh đầu: ba tối 22 đến 24/12 vượt giới hạn 1,1 lần. Lệnh sau: tối mới nhất, `ret_60` vượt 36 lần. Dự đoán của API không bị đụng tới.
+
+```sh
+kubectl -n prod exec online-store-1 -c postgres -- psql store -c \
+  "insert into drift select d::date, feature, model_version, distance_limit * 1.1, distance_limit, spread, spread_limit, median, learned_median, 'far' from drift, unnest(array['2026-12-22', '2026-12-23', '2026-12-24']) d where session = '2026-12-25' and feature in ('ret_20', 'volatility_20')"
+
+kubectl -n prod exec online-store-1 -c postgres -- psql store -c \
+  "update drift set distance = distance_limit * 36, verdict = 'far' where feature = 'ret_60' and session = (select max(session) from drift)"
+```
+
+**Bước 3.** Đoán trước: sẽ có mấy cảnh báo, ở ô nào? Chờ khoảng hai phút rồi tải lại trang. Ở từng cảnh báo, bấm **View alert rule**, rồi bấm link **Runbook URL** ở góc trên để đọc hướng dẫn.
+
+**Bước 4.** Xử lý `FeatureOutOfRange`. Lần này code và giá đều đúng, chỉ bảng `drift` sai, nên đo lại phiên đó là đủ. Đoán trước: lệnh này làm tắt cảnh báo nào, một hay cả hai? Chạy xong, chờ một phút rồi tải lại trang. Nếu phiên mới nhất không phải 2026-12-25 thì thay ngày:
+
+```sh
+argo -n pipeline submit --from workflowtemplate/daily --entrypoint drift -p session=2026-12-25 --watch
+```
+
+**Bước 5.** Dọn ba tối giả:
+
+```sh
+kubectl -n prod exec online-store-1 -c postgres -- psql store -c "delete from drift where session < '2026-12-25'"
+```
+
+1. Lúc cả hai cùng kêu, bạn xử lý cái nào trước? Vì sao?
+2. Với từng cảnh báo, có nên train lại không?
+3. Ngoài đời không có lệnh ở bước 5. Vậy khi nào `MarketChanged` tự tắt?
+4. Tối thứ Hai `daily` hỏng ở bước `ingest`, không ai để ý. Trưa thứ Ba có những cảnh báo nào? `ApiFails` có kêu không?
+
+Đạt khi: trả lời được câu 2 và câu 4 kèm lý do.
+
+<details><summary>Đáp án</summary>
+
+Có hai cảnh báo: `FeatureOutOfRange` ở **Critical alerts**, `MarketChanged` ở **Other alerts**. Bước 4 chỉ làm tắt `FeatureOutOfRange`, vì nó chỉ đo lại tối mới nhất. Ba tối kia vẫn còn đó.
+
+1. `FeatureOutOfRange`. Nó nói rằng dự đoán tối nay sai ngay lúc này. `MarketChanged` chỉ nói rằng dự đoán kém chắc chắn hơn, và không có gì để sửa gấp.
+2. `FeatureOutOfRange`: không, model sẽ học con số sai. `MarketChanged`: cân nhắc, vì data mới là thật.
+3. Khi thị trường dịu lại, và trong 5 tối gần nhất chỉ còn tối đa 2 tối vượt giới hạn.
+4. `PipelineFailed` từ tối thứ Hai, và `FeaturesTooOld` từ 3 giờ sáng thứ Ba. `ApiFails` không kêu: API vẫn trả `200`, bằng feature của thứ Sáu. Đó là lý do phải có cảnh báo riêng về tuổi của dữ liệu.
 
 </details>
 
