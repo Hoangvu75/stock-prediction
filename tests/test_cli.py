@@ -520,7 +520,12 @@ def test_train_gate_promote_and_predict(
     assert "stock-prediction gate --version 1" in caplog.text
     run("gate", "--version", "1", "--features-dir", ".")
     run("promote", "--version", "1", "--unserved")
-    run("predict", "--features-dir", ".", "--universe", "universe.yaml", "--output-dir", "out")
+    predict = "predict --features-dir . --universe universe.yaml --output-dir out".split()
+    with pytest.raises(SystemExit, match="1"):
+        run(*predict, "--approved-version", "2")
+    assert "the champion is version 1, but the approved version is 2" in caplog.text
+    assert not Path("out").exists()
+    run(*predict, "--approved-version", "1")
 
     assert "registered vn30-return-5d version 1" in caplog.text
     assert "PASS  traceable               commit 0123456, git_dirty false" in caplog.text
