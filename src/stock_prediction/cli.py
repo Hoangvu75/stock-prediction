@@ -54,6 +54,8 @@ SOURCES: dict[str, Callable[[httpx.Client], PriceSource]] = {
 PREDICTION_TIME = time(19, tzinfo=VN_TZ)
 # A source that needs more repairs than this is broken and should not be patched silently.
 MAX_REPAIRED_SHARE = 0.005
+# uvicorn closes an idle connection after 5 seconds; the gateway keeps one for 60
+_KEEP_ALIVE = 75
 
 
 def _prices_path(raw_dir: Path, source: str) -> Path:
@@ -503,7 +505,7 @@ def serve(args: argparse.Namespace) -> None:
     # The gateway sends everything on the first port to the public
     start_http_server(args.metrics_port, registry=app.state.metrics)
     # The probe and the gateway reach the pod, not only localhost
-    uvicorn.run(app, host="0.0.0.0", port=args.port)  # noqa: S104
+    uvicorn.run(app, host="0.0.0.0", port=args.port, timeout_keep_alive=_KEEP_ALIVE)  # noqa: S104
 
 
 def api(args: argparse.Namespace) -> None:
@@ -518,7 +520,13 @@ def api(args: argparse.Namespace) -> None:
         # The gateway sends everything on the first port to the public
         start_http_server(args.metrics_port, registry=app.state.metrics)
         # The probe and the gateway reach the pod, not only localhost
-        uvicorn.run(app, host="0.0.0.0", port=args.port, access_log=False)  # noqa: S104
+        uvicorn.run(
+            app,
+            host="0.0.0.0",  # noqa: S104
+            port=args.port,
+            access_log=False,
+            timeout_keep_alive=_KEEP_ALIVE,
+        )
 
 
 def backfill(args: argparse.Namespace) -> None:

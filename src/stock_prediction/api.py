@@ -6,7 +6,7 @@ import threading
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from datetime import date
-from time import perf_counter
+from time import monotonic, perf_counter
 from typing import Annotated, Any
 
 import httpx
@@ -67,6 +67,9 @@ WHERE session = (SELECT max(session) FROM features)
 Symbol = Annotated[str, Path(pattern=r"^[A-Za-z0-9]{1,10}$")]
 # The API waits on the database and the model; the long buckets catch a stall
 _SECONDS = (0.005, 0.01, 0.02, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10)
+# Asking the pool waits up to two seconds. At tens of calls a second that fills the threads
+# while PostgreSQL is away, so the calls use memory and one of them tries again this often.
+_RETRY_AFTER = 5.0
 
 
 class Prediction(BaseModel):
@@ -85,6 +88,28 @@ class _Held:
         self._latest: tuple[date, dict[str, object]] | None = None
         # Two loads at once could end in the wrong order and keep the older session
         self._loading = threading.Lock()
+        # When the database last did not answer, and whether a call is trying it again just now
+        self._away = threading.Lock()
+        self._failed_at: float | None = None
+        self._asking = False
+
+    def use_memory(self) -> bool:
+        """True when this call should answer from memory without asking the pool."""
+        if self._latest is None:
+            return False
+        with self._away:
+            if self._failed_at is None:
+                return False
+            if self._asking or monotonic() - self._failed_at < _RETRY_AFTER:
+                return True
+            self._asking = True
+            return False
+
+    def asked(self, answered: bool) -> None:
+        """Note how it went for a call that `use_memory` sent to the database."""
+        with self._away:
+            self._asking = False
+            self._failed_at = None if answered else monotonic()
 
     def lookup(self, symbol: str) -> tuple[date, object] | None:
         latest = self._latest
@@ -141,6 +166,9 @@ def connection_pool(kwargs: Mapping[str, object] | None = None) -> ConnectionPoo
         max_size=5,
         open=False,
         timeout=2,
+        # The pool doubles its pause after every failed attempt, so after a long outage it would
+        # come back minutes after the database. When it gives up, the next call starts it again.
+        reconnect_timeout=5,
         check=ConnectionPool.check_connection,
         configure=_prepare,
     )
@@ -237,24 +265,37 @@ def create_app(pool: ConnectionPool, model: httpx.Client, model_name: str) -> Fa
 def _features(pool: ConnectionPool, held: _Held, symbol: str) -> tuple[date, dict[str, Any], bool]:
     """The features of the symbol, and whether they come from memory instead of the database."""
     from_memory = False
-    try:
-        with pool.connection() as connection:
-            row = connection.execute(_LATEST, (symbol,)).fetchone()
-            if row is not None:
-                try:
-                    held.refresh(connection, symbol, row[0], row[1])
-                except psycopg.Error as error:
-                    # The row is read already: answer from it, and load on the next call
-                    logger.error("could not load the latest session: %s", error)
-    except (psycopg.Error, PoolTimeout) as error:
+    if held.use_memory():
         row = held.lookup(symbol)
-        if row is None:
-            logger.error("the database does not answer: %s", error)
-            raise HTTPException(status_code=503, detail="the database does not answer") from None
-        logger.warning(
-            "the database does not answer, using session %s held in memory: %s", row[0], error
-        )
         from_memory = True
+    else:
+        answered = False
+        try:
+            try:
+                with pool.connection() as connection:
+                    row = connection.execute(_LATEST, (symbol,)).fetchone()
+                    if row is not None:
+                        try:
+                            held.refresh(connection, symbol, row[0], row[1])
+                        except psycopg.Error as error:
+                            # The row is read already: answer from it, and load on the next call
+                            logger.error("could not load the latest session: %s", error)
+                answered = True
+            except (psycopg.Error, PoolTimeout) as error:
+                row = held.lookup(symbol)
+                if row is None:
+                    logger.error("the database does not answer: %s", error)
+                    raise HTTPException(
+                        status_code=503, detail="the database does not answer"
+                    ) from None
+                logger.warning(
+                    "the database does not answer, using session %s held in memory: %s",
+                    row[0],
+                    error,
+                )
+                from_memory = True
+        finally:
+            held.asked(answered)
     if row is None or row[0] is None:
         raise HTTPException(status_code=503, detail="no features yet")
     session, features = row
