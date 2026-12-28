@@ -73,7 +73,7 @@ main        A ── B ── C                       C: code mà image được
 ```
 
 - Commit D **không nằm trên `main`**, chỉ có tag trỏ tới. Nếu nằm trên `main` thì mỗi tuần có thêm một commit chẳng ai cần đọc.
-- MLflow ghi commit D vào model. Vì vậy cách tìm nguồn gốc ở [mục 7 của sổ tay](commands.md#7-model-này-từ-đâu-ra) vẫn đúng, không cần biết model do bạn hay do cluster train.
+- MLflow ghi commit D vào model. Vì vậy cách tìm nguồn gốc ở [mục 7 của sổ tay](commands.md#7-model-này-là-gì-từ-đâu-ra) vẫn đúng, không cần biết model do bạn hay do cluster train.
 - Dữ liệu được đẩy lên R2 **trước**, tag được đẩy lên GitHub **sau**. Làm ngược lại mà hỏng giữa chừng thì sẽ có một tag trỏ tới dữ liệu không tồn tại.
 - Cùng code và cùng dữ liệu thì luôn ra cùng một commit. Chạy lại bao nhiêu lần cũng không sinh thêm tag thừa.
 

@@ -65,6 +65,8 @@ Hai file đó nằm ở `apps/model/environments/` trong repo gitops.
 
 Vì vậy gõ `promote` bằng tay sẽ bị từ chối, và lệnh chỉ cho bạn file cần sửa.
 
+Nhưng trên trang MLflow thì ai cũng đổi được nhãn đó, và chuyện này đã xảy ra ([sự cố 2](incidents.md#2-bản-tin-và-app-nói-ngược-nhau)). Nên trước khi đoán, pipeline hằng ngày so `champion` với số trong `prod.yaml`. Khác nhau thì nó dừng lại và không ghi gì.
+
 ## Quay về bản cũ
 
 Revert pull request vừa merge. Bản cũ đã có sẵn cả hai tag, nên không phải kiểm tra lại từ đầu.

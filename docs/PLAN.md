@@ -1,6 +1,6 @@
 # Stock Prediction MLOps: kế hoạch
 
-Cập nhật: 2026-12-27. Trạng thái: **đang làm Phase 5, xong 5 trên 6 phần**. Xem [bảng tiến độ](#đang-ở-đâu).
+Cập nhật: 2026-12-28. Trạng thái: **đang làm Phase 6, xong 2 trên 4 phần**. Xem [bảng tiến độ](#đang-ở-đâu).
 
 ## 1. Mục tiêu
 
@@ -166,8 +166,8 @@ Mỗi phase chỉ xong khi đạt hết điều kiện ở mục "Xong khi".
 | 2. Platform bằng GitOps | Cluster có sẵn MLflow, Vault, backup, monitoring | ✅ 2026-12-25 |
 | 3. Pipeline trong cluster | Các lệnh của Phase 1 tự chạy theo lịch | ✅ 2026-12-26 |
 | 4. Serving | API trả dự đoán, đổi model bằng pull request | ✅ 2026-12-27 |
-| **5. Giám sát và train lại** | **Biết khi nào model xuống phong độ** | **Tiếp theo** |
-| 6. Hardening | Image có chữ ký, quyền tối thiểu, load test | |
+| 5. Giám sát và train lại | Biết khi nào model xuống phong độ | ✅ 2026-12-28 |
+| **6. Hardening** | **Image có chữ ký, quyền tối thiểu, chịu được hỏng hóc** | **Đang làm, xong 2/4 phần** |
 | 7. Feast (mở rộng) | Feature store | |
 | 8. RAG (mở rộng) | Giải thích biến động bằng tin tức | |
 
@@ -422,21 +422,33 @@ Ghi chú: [notes/alerts.md](notes/alerts.md).
 
 Ghi chú: [notes/weekly-pipeline.md](notes/weekly-pipeline.md#bao-lâu-thì-model-cũ-đi).
 
-**Phần 6, tập xử lý sự cố.** Đang làm. Mỗi sự cố xong thì có một biên bản: triệu chứng, nguyên nhân, cách tìm ra, cách ngăn lần sau.
+**Phần 6, tập xử lý sự cố.** Bạn chỉ được biết triệu chứng, và tự tìm ra nguyên nhân. Mỗi sự cố xong thì có một biên bản: triệu chứng, nguyên nhân, cách tìm ra, cách ngăn lần sau.
+
+- Sự cố 1: API đọc một phiên không có thật. Từ đó database từ chối feature mà pipeline chưa dự đoán.
+- Sự cố 2: bản tin và app nói ngược nhau, vì có người đổi `champion` bằng tay. Từ đó pipeline chỉ đoán bằng version đã duyệt trong Git.
 
 Ghi chú: [notes/incidents.md](notes/incidents.md).
 
 **Xong khi:** bơm dữ liệu lệch vào thì có cảnh báo, và bạn tìm ra nguyên nhân của một sự cố chỉ từ triệu chứng.
 
-### Phase 6: Hardening
+### Phase 6: Hardening ← đang ở đây
 
-- Kyverno, ký image bằng cosign, CiliumNetworkPolicy (quan sát bằng Hubble), RBAC tối thiểu, securityContext.
+**Phần 1, model card.** ✅ Mỗi version trên MLflow có một trang mô tả: dùng vào việc gì, không được dùng vào việc gì, học từ dữ liệu nào, điểm bao nhiêu. Phần chữ do người viết, số liệu do `train` tự điền.
+
+Ghi chú: [notes/model-card.md](notes/model-card.md).
+
+**Phần 2, chỉ chạy image có chữ ký.** ✅ CI ký mọi image nó build từ `main`. Kyverno từ chối image của project mà không có chữ ký đó. Nhờ vậy số dự đoán luôn đến từ code đã qua review và test, không phải từ một image build trên máy ai đó.
+
+**Phần 3, quyền tối thiểu.**
+
+- CiliumNetworkPolicy (quan sát bằng Hubble), RBAC, securityContext. Trong đó có việc giới hạn ai gọi được MLflow, chỗ còn hở của sự cố 2.
 - Vault cấp tài khoản Postgres động, có thời hạn, thay cho mật khẩu cố định.
 - Giới hạn lại token R2 của MLflow, chỉ còn bucket của nó.
 - Thay deploy key của pipeline hằng tuần. GitHub coi nó ngang quyền admin, nên nó vẫn thêm được commit vào `main`; hiện chỉ chặn được việc xóa và ghi đè. Cách sửa: dùng luôn GitHub App của Phase 4, phần 6, hoặc đẩy tag sang một repo riêng.
-- HPA/PDB, load test bằng k6.
-- Runbook, model card.
-- **Xong khi:** image chưa ký bị từ chối; xóa pod bất kỳ mà API vẫn chạy.
+
+**Phần 4, chịu được hỏng hóc.** HPA/PDB, load test bằng k6, runbook.
+
+**Xong khi:** image chưa ký bị từ chối; xóa pod bất kỳ mà API vẫn chạy.
 
 **Đến đây đã là một project hoàn chỉnh để đưa vào portfolio. Phase 7 và 8 là mở rộng.**
 
@@ -515,3 +527,7 @@ Ghi chú: [notes/incidents.md](notes/incidents.md).
 - 2026-12-27: Phase 5, phần 4. Bảy cảnh báo về model và dữ liệu, cái nào cũng nói phải làm gì. Đã gây sự cố trên cluster để thử: 5 cái kêu đúng và tắt khi sửa xong; `ApiSlow` và `ModelNotMeasured` mới thử bằng test. Gài 20 lỗi vào các quy tắc thì test bắt được cả 20. Chỉ lộ ra khi lên cluster: operator của PostgreSQL tự thêm một dòng cấu hình, làm Argo CD báo lệch mãi. Đổi image trong lúc gọi liên tục: 1357/1357 lượt được trả lời.
 - 2026-12-27: Phase 5, phần 5. Train 2018 model, mỗi tối của 2018–2025 một cái, để xem model cũ đi nhanh thế nào. `rank_ic` trên 2022–2025: vừa train 0,036, cũ một tuần 0,035, cũ một năm 0,043; chênh lệch là nhiễu. Trong 5 lần `MarketChanged` sẽ kêu trước 2026, model đã học các phiên lạ tốt hơn 2 lần và kém hơn 3 lần. Nên không làm train tự động khi có drift.
 - 2026-12-27: Phase 5, phần 6, sự cố 1: API trả lời bằng feature của một phiên không có thật, do có người ghi tay vào online store. Không cảnh báo nào kêu, vì cảnh báo đọc bảng `predictions` còn API đọc bảng `features`. Tìm ra nhờ `session` trong câu trả lời. Đã thêm hai lớp: database từ chối feature không có dự đoán, và cảnh báo `StoreTablesDiffer`. Gây lại đúng sự cố đó trên cluster thì bị từ chối; cảnh báo kêu sau 71 giây khi thử. Đổi image trong lúc gọi liên tục: 435/435 lượt được trả lời.
+- 2026-12-28: lần chạy theo lịch đầu tiên của `daily` xong trong 3 phút, cả 16 bước đều đạt.
+- 2026-12-28: Phase 5, phần 6, sự cố 2, và hết Phase 5. Bản tin đọc bảng `predictions`, app hỏi API, và hai bên nói ngược nhau: có người đổi `champion` trong MLflow từ 8 sang 3 trước giờ pipeline chạy. Bạn tự tìm ra trong khoảng 20 phút, bằng cách chạy lại `predict` với từng version trên cùng dữ liệu. Giờ pipeline so `champion` với `prod.yaml` trước khi đoán. Thử trên cluster với hai version lệch nhau: nó dừng ở `predict`, bảng dự đoán không đổi dòng nào. Đổi image trong lúc gọi liên tục: 845/845 và 433/433 lượt được trả lời.
+- 2026-12-28: Phase 6, phần 1. Cả 8 version trên MLflow đã có model card.
+- 2026-12-28: Phase 6, phần 2. Cluster chỉ chạy image của project có chữ ký của CI. Thử trên cluster riêng: image chưa ký bị từ chối, kể cả khi đổi image của pod đang chạy. Kyverno chết thì pod của project không bật mới được, còn database và pod khác vẫn bình thường; nó bật lại sau 52 giây. Luật chỉ xét pod mới hoặc pod đổi image, vì Argo còn sửa nhãn của các pod cũ, chạy image từ trước khi có chữ ký. Chạy lại cả `daily` với hai thay đổi của hôm nay: 16/16 bước đạt, bảng dự đoán giữ nguyên.

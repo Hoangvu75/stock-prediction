@@ -61,7 +61,7 @@ Nó dùng đúng công thức của `evaluate`. Cho nó chấm lại 992 phiên 
 
 **Hai version học từ dữ liệu khác nhau, so như vậy có công bằng không?** Có. Dữ liệu lúc học đã nằm trong model, nó chính là thứ ta muốn so. Thứ phải giống nhau là dữ liệu **đưa vào** tối nay, như hai học sinh học hai bộ sách nhưng làm cùng một đề. Học thêm một tuần chỉ làm dự đoán lệch chút ít: version 3 và 5 lệch nhau khoảng 0,2 điểm phần trăm.
 
-Ngoại lệ là khi version mới **đổi cách tính feature**, ví dụ đổi `ret_60` từ tỉ lệ sang phần trăm. Đưa feature mới cho version cũ thì nó cũng đoán sai. Khi đó phải giữ giống nhau ở giá gốc, rồi để mỗi version tính feature bằng code của chính nó: tìm commit theo [mục 7 của sổ tay](commands.md#7-model-này-từ-đâu-ra). Nguyên tắc chung là mỗi lần chỉ đổi một thứ.
+Ngoại lệ là khi version mới **đổi cách tính feature**, ví dụ đổi `ret_60` từ tỉ lệ sang phần trăm. Đưa feature mới cho version cũ thì nó cũng đoán sai. Khi đó phải giữ giống nhau ở giá gốc, rồi để mỗi version tính feature bằng code của chính nó: tìm commit theo [mục 7 của sổ tay](commands.md#7-model-này-là-gì-từ-đâu-ra). Nguyên tắc chung là mỗi lần chỉ đổi một thứ.
 
 Quay về version cũ chỉ giúp khi version mới là nguyên nhân. Nếu thị trường thay đổi thì version cũ cũng đoán kém, có khi kém hơn, vì nó biết ít hơn.
 

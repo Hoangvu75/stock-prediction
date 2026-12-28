@@ -17,11 +17,11 @@ MLflow chạy trên cluster, nên máy phải bật cluster và đặt biến `M
 | [4. Model mới tệ](#4-model-mới-tệ-quay-về-bản-cũ) | revert pull request của `prod.yaml` |
 | [5. Pipeline báo lỗi](#5-pipeline-báo-lỗi) | đọc lỗi → `git restore` → `dvc checkout` |
 | [6. Thử một ý tưởng](#6-thử-một-ý-tưởng) | nhánh mới → sửa → `dvc repro` → `dvc metrics diff` |
-| [7. Model này từ đâu ra?](#7-model-này-từ-đâu-ra) | MLflow → commit → `git switch --detach` → `dvc pull` |
+| [7. Model này là gì, từ đâu ra?](#7-model-này-là-gì-từ-đâu-ra) | MLflow → **Description**; commit → `git switch --detach` → `dvc pull` |
 | [8. Pipeline hằng ngày](#8-pipeline-hằng-ngày) | `argo list` → `argo get` → `argo logs` → `argo submit` |
 | [9. Duyệt model mới mỗi tuần](#9-duyệt-model-mới-mỗi-tuần) | đọc [pull request](https://github.com/Hoangvu75/stock-prediction-gitops/pulls) của pipeline → merge hoặc đóng |
 | [10. Hỏi model đang chạy](#10-hỏi-model-đang-chạy) | `curl .../v1/models/vn30-return-5d` |
-| [11. Tra một mã](#11-tra-một-mã-trong-online-store) | `psql store -c "select ..."` |
+| [11. Tra một mã](#11-tra-một-mã-trong-online-store) | <http://grafana.localhost/d/data> |
 | [12. Hỏi API](#12-hỏi-api-và-xem-nó-đã-trả-lời-gì) | `curl http://api.localhost/predictions/BSR` |
 | [13. Model còn đoán tốt không?](#13-model-còn-đoán-tốt-không) | <http://grafana.localhost/d/model> |
 | [14. API có nói đúng lời model không?](#14-api-có-nói-đúng-lời-model-không) | <http://grafana.localhost/d/model>, ô **Different answers** |
@@ -208,9 +208,11 @@ git switch main
 git branch -D thu/ten-y-tuong
 ```
 
-## 7. Model này từ đâu ra?
+## 7. Model này là gì, từ đâu ra?
 
-Câu hỏi hay gặp khi một dự đoán trông lạ, hoặc khi có người kiểm tra.
+**Dùng được vào việc gì?** Trên MLflow, mở version đó và đọc phần **Description**. Cách đọc: [model-card.md](model-card.md).
+
+**Từ đâu ra?** Câu hỏi hay gặp khi một dự đoán trông lạ, hoặc khi có người kiểm tra.
 
 1. Trên MLflow, mở version đó và bấm vào **Source Run**.
 2. Ở dòng **Source** của run có mã commit, ví dụ `76cf62e`.
@@ -253,7 +255,8 @@ Hoặc xem trên <http://workflows.localhost>. Trên trang đó bạn cũng ch�
 | `trading-day` | DNSE không trả lời, hoặc phiên đã qua | Tối cùng ngày thì chạy lại |
 | `ingest` | Giá hôm nay chưa đủ, log ghi rõ thiếu mã nào | Pipeline đã tự thử lại trong một tiếng rưỡi. Chạy lại khi DNSE có giá. Nếu luôn thiếu đúng một mã, kiểm tra xem mã đó có bị ngừng giao dịch không |
 | `validate` | Giá sai, log ghi rõ mã và ngày | Như [mục 5](#5-pipeline-báo-lỗi): chờ nguồn sửa rồi chạy lại, đừng nới luật cho qua |
-| `predict` | Chưa có `champion`, hoặc model không nhận đúng các feature hiện tại | [Mục 3](#3-ra-model-mới), hoặc rollback theo [mục 4](#4-model-mới-tệ-quay-về-bản-cũ) |
+| `predict` | `the champion is version 3, but the approved version is 8`: có người đổi `champion` bằng tay | Trên Argo CD mở `model-prod`, bấm **Sync**, rồi chạy lại pipeline. Chưa có số sai nào được ghi ra ([sự cố 2](incidents.md#2-bản-tin-và-app-nói-ngược-nhau)) |
+| `predict`, lỗi khác | Chưa có `champion`, hoặc model không nhận đúng các feature hiện tại | [Mục 3](#3-ra-model-mới), hoặc rollback theo [mục 4](#4-model-mới-tệ-quay-về-bản-cũ) |
 | `publish`, `published`, `publish-backfill` | `AccessDenied`: token R2 thiếu quyền ghi hoặc sai bucket | Sửa quyền của token trên Cloudflare. Nếu token đổi key thì cập nhật secret `pipeline/r2` trong Vault |
 | `materialize`, `materialize-backfill` | PostgreSQL không trả lời, hoặc một phiên trên R2 bị hỏng, log ghi rõ phiên nào | Dự đoán đã nằm trên R2, không mất gì. Lần chạy sau tự chép bù. Muốn chép ngay thì xem [mục 11](#11-tra-một-mã-trong-online-store) |
 | `backfill` | `no version was the champion at ...`: không biết tối hôm đó version nào là `champion` | Dự đoán hôm nay đã lưu xong, không gấp. Xem tag `champion_since` của các version trên MLflow |
@@ -336,6 +339,10 @@ Bản ở staging có địa chỉ `http://vn30-return-5d-staging.localhost`. Đ
 ## 11. Tra một mã trong online store
 
 Feature và dự đoán của mỗi phiên được chép từ R2 sang PostgreSQL. Vì sao cần cả hai nơi: [online-store.md](online-store.md).
+
+**Xem bằng bảng:** mở <http://grafana.localhost/d/data>, chọn phiên và mã ở trên cùng. Bấm vào tên cột để sắp xếp.
+
+**Tự viết câu hỏi:** trên Grafana mở **Explore**, chọn nguồn **Online store**. Ở đó chỉ đọc được, không sửa được. Hoặc dùng lệnh:
 
 ```sh
 # dự đoán của BSR, phiên mới nhất ở trên cùng
@@ -1134,6 +1141,7 @@ kubectl delete namespace lab && cd ~ && rm -r /tmp/lab
 | `... is almost the same for all stocks` | Feature đó bị kẹt ở một giá trị, thường là do lỗi | [Mục 15](#15-dữ-liệu-tối-nay-có-gì-lạ-không) |
 | `violates foreign key constraint "features_have_predictions"` | Có người ghi tay vào `features` một phiên mà pipeline chưa dự đoán. Database từ chối | Đừng ghi tay. [Chép từ R2](#11-tra-một-mã-trong-online-store) |
 | `no new answers` | Từ lần trước đến giờ chưa ai hỏi API câu nào | Không cần làm gì |
+| `predicted nothing: the champion is version ...` | `champion` không phải version đã duyệt trong `prod.yaml` | [Mục 8](#8-pipeline-hằng-ngày), dòng `predict` |
 | `production follows Git: ...` | Bạn vừa gõ `promote` bằng tay | [Mục 3](#3-ra-model-mới), bước 3 |
 | `Retrying (Retry(total=...` lặp lại mãi | Không gọi được MLflow server | `Ctrl+C`, bật Docker rồi chạy `./bootstrap/up.sh` trong repo gitops |
 | `Registered model alias champion not found` | Chưa version nào lên production | Mở `model-prod` trên Argo CD xem nó dừng ở đâu |
