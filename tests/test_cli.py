@@ -487,8 +487,12 @@ def test_tune_rewrites_only_its_own_section(
 
 @pytest.mark.parametrize("model", ["ridge", "lightgbm"])
 @pytest.mark.usefixtures("params_file")
-def test_train_gate_promote_and_predict(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, model: str
+def test_train_gate_promote_predict_and_explain(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+    model: str,
 ) -> None:
     caplog.set_level(logging.INFO)
     write_features_and_target(tmp_path, signal=0.01)
@@ -536,6 +540,20 @@ def test_train_gate_promote_and_predict(
     assert set(predictions["symbol"]) == {"AAA", "CCC"}
     assert predictions["prediction"].is_monotonic_decreasing
     assert (predictions["model_version"] == 1).all()
+
+    # the prediction that was published, of the champion on the last session
+    capsys.readouterr()
+    explain = ("explain", "--features-dir", ".", "--universe", "universe.yaml")
+    run(*explain, "--symbol", "ccc", "--top", "3")
+    printed = capsys.readouterr().out
+    ccc = float(predictions.loc[predictions["symbol"] == "CCC", "prediction"].iloc[0])
+    rank = int((predictions["prediction"] > ccc).sum()) + 1
+    assert printed.startswith(f"CCC on 2026-03-31, version 1: {ccc:+.2%}, rank {rank} of 2\n")
+    assert "15 other features" in printed
+    assert len(printed.splitlines()) == 9
+    # BBB left the index on 2026-03-02
+    run(*explain, "--symbol", "BBB", "--session", "2026-02-27", "--version", "1")
+    assert capsys.readouterr().out.startswith("BBB on 2026-02-27, version 1: ")
 
 
 @pytest.mark.usefixtures("params_file")
@@ -872,6 +890,41 @@ def test_materialize_missing_session_exits(
 def run(monkeypatch: pytest.MonkeyPatch, *argv: str) -> None:
     monkeypatch.setattr("sys.argv", ["prog", *argv])
     cli.main()
+
+
+@pytest.mark.parametrize(
+    ("argv", "error"),
+    [
+        (
+            ["--symbol", "bbb"],
+            "BBB is not a member of the index on 2026-03-31; the members are AAA, CCC",
+        ),
+        (
+            ["--symbol", "AAA", "--session", "2026-03-28"],
+            "no features for 2026-03-28; the features file has the sessions "
+            "from 2024-07-01 to 2026-03-31",
+        ),
+        (["--symbol", "AAA", "--session", "2025-06-02"], "membership is unknown before 2026-01-01"),
+    ],
+)
+def test_explain_of_an_unknown_session_or_symbol_exits(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+    argv: list[str],
+    error: str,
+) -> None:
+    write_features_and_target(tmp_path)
+    (tmp_path / "universe.yaml").write_text(UNIVERSE, encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+
+    with pytest.raises(SystemExit) as exit_info:
+        run(monkeypatch, "explain", "--features-dir", ".", "--universe", "universe.yaml", *argv)
+
+    assert exit_info.value.code == 1
+    assert error in caplog.text
+    assert capsys.readouterr().out == ""
 
 
 @pytest.fixture
