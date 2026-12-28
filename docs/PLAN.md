@@ -1,6 +1,6 @@
 # Stock Prediction MLOps: kế hoạch
 
-Cập nhật: 2026-12-28. Trạng thái: **đang làm Phase 6, xong 2 trên 4 phần**. Xem [bảng tiến độ](#đang-ở-đâu).
+Cập nhật: 2026-12-28. Trạng thái: **đang làm Phase 6, xong 3 trên 4 phần**. Xem [bảng tiến độ](#đang-ở-đâu).
 
 ## 1. Mục tiêu
 
@@ -167,7 +167,7 @@ Mỗi phase chỉ xong khi đạt hết điều kiện ở mục "Xong khi".
 | 3. Pipeline trong cluster | Các lệnh của Phase 1 tự chạy theo lịch | ✅ 2026-12-26 |
 | 4. Serving | API trả dự đoán, đổi model bằng pull request | ✅ 2026-12-27 |
 | 5. Giám sát và train lại | Biết khi nào model xuống phong độ | ✅ 2026-12-28 |
-| **6. Hardening** | **Image có chữ ký, quyền tối thiểu, chịu được hỏng hóc** | **Đang làm, xong 2/4 phần** |
+| **6. Hardening** | **Image có chữ ký, quyền tối thiểu, chịu được hỏng hóc** | **Đang làm, xong 3/4 phần** |
 | 7. Feast (mở rộng) | Feature store | |
 | 8. RAG (mở rộng) | Giải thích biến động bằng tin tức | |
 
@@ -407,7 +407,7 @@ Ghi chú: [notes/drift.md](notes/drift.md).
 
 **Phần 4, cảnh báo.**
 
-- Tám cảnh báo trên trang đầu của Grafana. Mỗi cái dẫn tới một mục trong ghi chú, nói phải làm gì.
+- Chín cảnh báo trên trang đầu của Grafana. Mỗi cái dẫn tới một mục trong ghi chú, nói phải làm gì.
 - Drift tách làm hai, vì cách xử lý ngược nhau: vượt giới hạn hơn 1,5 lần là lỗi, kêu ngay; vượt nhẹ trong 3 của 5 tối gần nhất là thị trường đổi. Ngưỡng do bạn chọn, sau khi thử trên 10 năm.
 - Feature có hạn dùng: đến phiên kế tiếp theo lịch của DNSE. Nhờ vậy cuối tuần và Tết không kêu nhầm.
 - Mất số liệu thì cảnh báo im lặng, nên có một cảnh báo riêng cho việc mất số liệu.
@@ -445,12 +445,15 @@ Ghi chú: [notes/model-card.md](notes/model-card.md).
 
 **Phần 3, quyền tối thiểu.**
 
-- CiliumNetworkPolicy (quan sát bằng Hubble), RBAC, securityContext. Trong đó có việc giới hạn ai gọi được MLflow, chỗ còn hở của sự cố 2.
-- Vault cấp tài khoản Postgres động, có thời hạn, thay cho mật khẩu cố định.
+- ✅ Luật mạng: database, MLflow, Vault, API và model server chỉ nhận kết nối từ những nơi cần dùng chúng. Người dùng máy này vẫn mở được trang MLflow, nên `champion` vẫn có thể bị đổi tay; khi đó pipeline dừng lại thay vì gửi đi số sai.
 - Giới hạn lại token R2 của MLflow, chỉ còn bucket của nó.
 - Thay deploy key của pipeline hằng tuần. GitHub coi nó ngang quyền admin, nên nó vẫn thêm được commit vào `main`; hiện chỉ chặn được việc xóa và ghi đè. Cách sửa: dùng luôn GitHub App của Phase 4, phần 6, hoặc đẩy tag sang một repo riêng.
 
-**Phần 4, chịu được hỏng hóc.** HPA/PDB, load test bằng k6, runbook.
+Không làm: Vault cấp tài khoản Postgres có thời hạn. Luật mạng đã chặn người lạ tới database, còn cách đó khiến API phụ thuộc thêm vào Vault.
+
+**Phần 4, chịu được hỏng hóc.** ✅ Mất một pod bất kỳ thì API vẫn trả lời, trừ gateway: mất khoảng một giây vì cluster chỉ có một máy.
+
+Ghi chú: [notes/failures.md](notes/failures.md).
 
 **Xong khi:** image chưa ký bị từ chối; xóa pod bất kỳ mà API vẫn chạy.
 
@@ -536,3 +539,6 @@ Ghi chú: [notes/model-card.md](notes/model-card.md).
 - 2026-12-28: Phase 6, phần 1. Cả 8 version trên MLflow đã có model card.
 - 2026-12-28: Phase 6, phần 2. Cluster chỉ chạy image của project có chữ ký của CI. Thử trên cluster riêng: image chưa ký bị từ chối, kể cả khi đổi image của pod đang chạy. Kyverno chết thì pod của project không bật mới được, còn database và pod khác vẫn bình thường; nó bật lại sau 52 giây. Luật chỉ xét pod mới hoặc pod đổi image, vì Argo còn sửa nhãn của các pod cũ, chạy image từ trước khi có chữ ký. Chạy lại cả `daily` với hai thay đổi của hôm nay: 16/16 bước đạt, bảng dự đoán giữ nguyên.
 - 2026-12-28: lệnh `explain`. BSR đứng đầu vì đã giảm hơn 40% trong 60 phiên. Quy luật "giảm sâu thì bật lại" có thật ở 90 mã ngoài VN30, nhưng yếu hơn một nửa so với những gì model đã học. Thử 10 cách học khác từ giá: cách tốt nhất trên 2018–2021 (0,072 so với 0,055) chỉ bằng mức hiện tại trên 2022–2025 (0,042). DNSE có dữ liệu khối ngoại từng mã, nhưng chỉ từ 08/04/2026.
+- 2026-12-28: Phase 6, luật mạng của phần 3. Pod lạ bị cả 8 đích từ chối; `daily` chạy trọn 16 bước dưới luật mới; đổi bản 903/903 lượt gọi được trả lời.
+- 2026-12-28: Phase 6, phần 4. API và model ở production chạy hai pod, và API nhớ feature của phiên mới nhất để trả lời khi mất database. Xóa thật từng pod trên cluster: chỉ gateway làm mất câu trả lời, khoảng một giây. Thử tải tìm ra hai lỗi mà test không thấy, cả hai đã sửa.
+- 2026-12-28: bài học về so sánh hai model. Chỉ đổi seed, `rank_ic` trên 4 năm tự nhảy từ 0,038 đến 0,048, nên chênh 0,002 không nói lên điều gì. Tiếp theo: pull request đổi model tự có bảng điểm, và `daily` cất dữ liệu khối ngoại mỗi tối.

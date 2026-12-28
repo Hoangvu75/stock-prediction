@@ -157,10 +157,7 @@ kubectl -n prod logs deployment/prediction-api --tail 50
 
 **Nghĩa là:** trong 5 phút qua có câu hỏi mà API không đọc được PostgreSQL. API luôn giữ trong bộ nhớ feature của cả phiên mới nhất, nên nó dùng bản đó và vẫn trả lời `200`.
 
-Câu trả lời **vẫn đúng**, vì feature của một phiên chỉ được tính một lần mỗi tối. Có hai thứ bị ảnh hưởng:
-
-- Mỗi câu hỏi chậm thêm khoảng 2 giây, là lúc API chờ database trước khi bỏ cuộc.
-- Những câu trả lời đó không vào được bảng `prediction_log`, nên [`check-answers`](skew.md) không đối chiếu được chúng.
+Câu trả lời **vẫn đúng**, vì feature của một phiên chỉ được tính một lần mỗi tối. Nhưng những câu trả lời đó không vào được bảng `prediction_log`, nên [`check-answers`](skew.md) không đối chiếu được chúng. Cứ 5 giây API thử lại database một lần, và câu hỏi đúng lúc đó chậm thêm 2 giây.
 
 **Làm gì:**
 
