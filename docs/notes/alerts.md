@@ -30,7 +30,7 @@ Một tối vượt nhẹ thì chưa đáng gọi ai, vì thị trường hay gi
 
 Cách thứ hai bỏ qua ba lần giật mình và giữ lại những đợt kéo dài. Cái giá là biết muộn hơn hai tối, chấp nhận được vì thị trường đổi thì không có gì phải sửa gấp. Lỗi thì khác: nó kêu ngay tối đầu tiên.
 
-## Tám cảnh báo
+## Chín cảnh báo
 
 Chúng hiện trên trang đầu của <http://grafana.localhost>. Bấm **View alert rule**, rồi **Runbook URL**, là tới đúng mục bên dưới. Ô **Critical alerts** là việc phải làm ngay, vì API đang trả lời sai hoặc không trả lời. Ô **Other alerts** là việc để xem khi rảnh.
 
@@ -43,6 +43,7 @@ Chúng hiện trên trang đầu của <http://grafana.localhost>. Bấm **View 
 | [MarketChanged](#marketchanged) | Other | Thị trường có khác thường kéo dài? |
 | [ApiFails](#apifails) | Critical | API có đang trả lỗi? |
 | [ApiSlow](#apislow) | Other | API có chậm? |
+| [ApiWithoutDatabase](#apiwithoutdatabase) | Other | API có đang phải trả lời mà không có database? |
 | [ModelNotMeasured](#modelnotmeasured) | Other | Có con số nào phía trên bị mất? |
 
 ## FeaturesTooOld
@@ -142,7 +143,7 @@ kubectl -n prod logs deployment/prediction-api --tail 50
 
 | `detail` | Nguyên nhân | Làm gì |
 |---|---|---|
-| `the database does not answer` | PostgreSQL | Xem pod `online-store-1` trong namespace `prod` |
+| `the database does not answer` | PostgreSQL không trả lời, và pod của API vừa bật nên chưa kịp nhớ phiên nào | Xem pod `online-store-1` trong namespace `prod` |
 | `the model server does not answer` | KServe | Xem `model-prod` trên Argo CD. Vừa đổi version thì [quay về bản cũ](commands.md#4-model-mới-tệ-quay-về-bản-cũ) |
 | `the model server refused the features` | Model và feature không khớp, ví dụ một feature bị đổi tên | Tìm xem vừa merge gì ở repo gitops, và revert |
 
@@ -151,6 +152,30 @@ kubectl -n prod logs deployment/prediction-api --tail 50
 **Nghĩa là:** trong 10 phút qua, 5% số câu mất hơn 0,5 giây. Bình thường là khoảng 0,01 giây.
 
 **Làm gì:** mở <http://grafana.localhost/d/canary>, trang này đo riêng thời gian của model. Model cũng chậm thì xem vừa đổi version nào. Model vẫn nhanh thì chậm ở API hoặc PostgreSQL.
+
+## ApiWithoutDatabase
+
+**Nghĩa là:** trong 5 phút qua có câu hỏi mà API không đọc được PostgreSQL. API luôn giữ trong bộ nhớ feature của cả phiên mới nhất, nên nó dùng bản đó và vẫn trả lời `200`.
+
+Câu trả lời **vẫn đúng**, vì feature của một phiên chỉ được tính một lần mỗi tối. Có hai thứ bị ảnh hưởng:
+
+- Mỗi câu hỏi chậm thêm khoảng 2 giây, là lúc API chờ database trước khi bỏ cuộc.
+- Những câu trả lời đó không vào được bảng `prediction_log`, nên [`check-answers`](skew.md) không đối chiếu được chúng.
+
+**Làm gì:**
+
+1. Xem pod của database. Nó vừa bật lại và đang `Running` thì không cần làm gì, cảnh báo tự tắt sau vài phút:
+
+   ```sh
+   kubectl -n prod get pod online-store-1
+   kubectl -n prod logs online-store-1 -c postgres --tail 50
+   ```
+2. Sửa xong trước 19:00. Tối nay `daily` phải ghi phiên mới vào database, không ghi được thì API tiếp tục nói về phiên cũ.
+3. Cần biết API đã trả lời gì trong lúc đó thì đọc log của nó, mỗi câu một dòng `could not record`:
+
+   ```sh
+   kubectl -n prod logs -l app.kubernetes.io/name=prediction-api --tail 200 | grep 'could not record'
+   ```
 
 ## ModelNotMeasured
 
