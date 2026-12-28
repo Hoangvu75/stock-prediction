@@ -1152,8 +1152,8 @@ uv run stock-prediction explain --symbol VNM --session 2026-12-25
 
 <details><summary>Đáp án</summary>
 
-1. "Vì mã này vừa giảm mạnh trong một tuần, và trong dữ liệu cũ, mã như vậy thường hồi lại một phần." Dòng `ret_5` cho nó +1,23%, trong khi trung bình 30 mã chỉ +0,08%.
-2. Không. `month` đẩy VNM +0,16%, và cũng đẩy trung bình 30 mã +0,16%. Mã nào cũng được cộng như nhau thì thứ hạng không đổi.
+1. "Vì mã này vừa giảm mạnh trong một tuần, và trong dữ liệu model đã học, mã như vậy thường hồi lại một phần." Dòng `ret_5` cho nó +1,23%, trong khi trung bình 30 mã chỉ +0,08%. Lý do này yếu hơn lý do của BSR: ở 90 mã khác, sau một tuần giảm 14 đến 18% chỉ 54% số lần là tăng, gần như tung đồng xu.
+2. Không. `month` đẩy VNM +0,16%, và cũng đẩy trung bình 30 mã +0,16%. Mã nào cũng được cộng như nhau thì thứ hạng không đổi. Thật ra VNM không có lý do riêng nào đáng kể: hôm đó 17 trong 30 mã nhận cùng một số +0,43%, và VNM chỉ hơn họ 0,16%.
 3. Nhờ hai dòng `ret_60` và `close_to_ma_60`. BSR giảm 39,7% trong 60 phiên và được cộng +1,88%. TCX chỉ giảm 19,8% và bị trừ 0,11%. Model chỉ cộng khi mức giảm đủ sâu.
 4. Không chắc. Lệnh này nói model dựa vào đâu, không nói lý do đó đúng. Ở 90 mã khác, sau khi giảm sâu như vậy chỉ 60% số lần là tăng, tức cứ 10 lần thì 4 lần không tăng.
 

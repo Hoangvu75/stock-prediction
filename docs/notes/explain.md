@@ -46,6 +46,8 @@ Cột này là mức đẩy trung bình trên cả 30 mã. So hai cột với nh
 
 Khách hỏi "vì sao đứng đầu" thì tìm dòng có hai cột **khác xa nhau**, đừng chỉ tìm số lớn.
 
+Phần lớn mã không có dòng nào như vậy. Phiên 25/12, 17 trong 30 mã nhận cùng một số +0,43%. Với những mã đó, câu trả lời thật thà là: *"Model không thấy gì đặc biệt ở mã này."* Thứ hạng của chúng cũng không nói lên điều gì.
+
 ## Nó giải thích model, không giải thích thị trường
 
 Đây là chỗ dễ hiểu sai nhất. `explain` nói model **đã dựa vào đâu**. Nó không nói lý do đó **có đúng không**.
