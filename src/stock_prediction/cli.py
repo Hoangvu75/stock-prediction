@@ -227,8 +227,15 @@ def backtest(args: argparse.Namespace) -> None:
 
 
 def train(args: argparse.Namespace) -> None:
+    from stock_prediction.card import CardError, check, write
     from stock_prediction.registry import MODEL_NAME, UncommittedCodeError, train_and_register
 
+    # Training takes minutes, so a broken card must fail first
+    try:
+        check(args.card)
+    except CardError as error:
+        logger.error("%s", error)
+        raise SystemExit(1) from None
     data, files = _training_data(args.features_dir)
     make_model = load_models(args.params)[args.model]
     try:
@@ -237,6 +244,7 @@ def train(args: argparse.Namespace) -> None:
         logger.error("%s", error)
         raise SystemExit(1) from None
     logger.info("registered %s version %d", MODEL_NAME, version)
+    write(version, args.card)
     if args.version_file:
         # Not on stdout, where MLflow prints links of its own
         args.version_file.write_text(str(version), encoding="utf-8")
@@ -258,6 +266,20 @@ def gate(args: argparse.Namespace) -> None:
         logger.error("version %d failed the gate: %s", args.version, ", ".join(failed))
         raise SystemExit(1)
     logger.info("version %d passed the gate", args.version)
+
+
+def card(args: argparse.Namespace) -> None:
+    from stock_prediction.card import CardError, check, fill, write
+
+    try:
+        if args.dry_run:
+            print(fill(check(args.card), args.version), end="")
+            return
+        write(args.version, args.card)
+    except CardError as error:
+        logger.error("%s", error)
+        raise SystemExit(1) from None
+    logger.info("stored the model card of version %d", args.version)
 
 
 def _model_client(url: str, host: str | None) -> httpx.Client:
@@ -661,12 +683,21 @@ def build_parser() -> argparse.ArgumentParser:
     command.add_argument("--model", choices=TUNABLE, default="lightgbm")
     command.add_argument("--params", type=Path, default=Path("params.yaml"))
     command.add_argument("--version-file", type=Path, help="write the version's number here")
+    command.add_argument("--card", type=Path, default=Path("config/model-card.md"))
     command.set_defaults(run=train)
 
     command = commands.add_parser("gate", help="check a version before it may become the champion")
     command.add_argument("--version", type=int, required=True)
     command.add_argument("--features-dir", type=Path, default=Path("data/features"))
     command.set_defaults(run=gate)
+
+    command = commands.add_parser(
+        "card", help="describe a version: what it is for, its limits, its scores"
+    )
+    command.add_argument("--version", type=int, required=True)
+    command.add_argument("--card", type=Path, default=Path("config/model-card.md"))
+    command.add_argument("--dry-run", action="store_true", help="print the card and store nothing")
+    command.set_defaults(run=card)
 
     command = commands.add_parser(
         "propose", help="open a pull request that puts a version in staging and prod"

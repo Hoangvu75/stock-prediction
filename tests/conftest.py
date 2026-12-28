@@ -19,6 +19,7 @@ from stock_prediction.features import FEATURES
 from stock_prediction.models import LightGbmModel
 
 DAYS = pd.bdate_range("2025-01-01", "2026-01-30")
+CARD = Path(__file__).parents[1] / "config" / "model-card.md"
 
 PARAMS = """\
 # Hyperparameters, written by `stock-prediction tune`

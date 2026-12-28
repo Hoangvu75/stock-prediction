@@ -20,7 +20,7 @@ from stock_prediction.data.dnse_auth import MissingCredentialsError
 from stock_prediction.data.sources import PriceSource
 from stock_prediction.evaluation import HOLDOUT_START
 from stock_prediction.features import FEATURES
-from tests.conftest import Rewrite, pass_gate, register_lightgbm, served
+from tests.conftest import CARD, Rewrite, pass_gate, register_lightgbm, served
 
 UNIVERSE = """\
 index: TEST
@@ -505,11 +505,16 @@ def test_train_gate_promote_and_predict(
         cli.main()
 
     with pytest.raises(SystemExit, match="1"):
-        run("train", "--features-dir", ".")
+        run("train", "--features-dir", ".", "--card", str(CARD))
     assert "uncommitted changes" in caplog.text
     git_dirty = "false"
-    run("train", "--features-dir", ".", "--model", model, "--version-file", "version")
+    card = ("--card", str(CARD))
+    run("train", "--features-dir", ".", "--model", model, "--version-file", "version", *card)
     assert Path("version").read_text(encoding="utf-8") == "1"
+    description = _description(1)
+    assert description is not None
+    assert "rows of 3 stocks" in description
+    assert "[0123456](https://github.com/Hoangvu75/stock-prediction/tree/0123456789)" in description
     with pytest.raises(SystemExit, match="1"):
         run("promote", "--version", "1", "--unserved")
     assert "stock-prediction gate --version 1" in caplog.text
@@ -547,7 +552,7 @@ def test_a_version_that_fails_the_gate_is_promoted_only_when_skipping_it(
         monkeypatch.setattr("sys.argv", ["prog", *argv])
         cli.main()
 
-    run("train", "--features-dir", ".", "--model", "ridge")
+    run("train", "--features-dir", ".", "--model", "ridge", "--card", str(CARD))
     for argv in (("gate", "--features-dir", "."), ("promote", "--unserved")):
         with pytest.raises(SystemExit) as exit_info:
             run(*argv, "--version", "1")
@@ -604,7 +609,7 @@ def test_backfill_predicts_as_the_daily_pipeline_would_have(
         ("2", "lightgbm", "2026-03-25T19:30:00+07:00", ("2026-03-26", "2026-03-30")),
     ):
         now = moment
-        run("train", "--features-dir", ".", "--model", model)
+        run("train", "--features-dir", ".", "--model", model, "--card", str(CARD))
         run("promote", "--version", version, "--skip-gate", "--unserved")
         expected |= {day: predict(day) for day in days}
 
@@ -1047,6 +1052,72 @@ def test_check_staging_checks_every_version_and_names_the_one_that_failed(
     assert exit_info.value.code == 1
     assert f"version {first} passed in staging" in caplog.text
     assert f"version {second} has not passed in staging" in caplog.text
+
+
+def _description(version: int) -> str | None:
+    found = mlflow.MlflowClient().get_model_version(registry.MODEL_NAME, str(version))
+    description: str | None = found.description
+    return description
+
+
+@pytest.mark.usefixtures("code_state")
+def test_card_dry_run_prints_and_stores_nothing(
+    data: pd.DataFrame, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    version = register_lightgbm(data)
+    capsys.readouterr()
+
+    run(monkeypatch, "card", "--version", str(version), "--card", str(CARD), "--dry-run")
+
+    printed = capsys.readouterr().out
+    assert printed.startswith("Ranks the 30 stocks of the VN30 index by how much their prices")
+    assert f"| Learned from | {len(data):,} rows of 3 stocks, 2025-01-01 to 2026-01-30 |" in printed
+    assert "$" not in printed
+    assert not _description(version)
+
+
+@pytest.mark.usefixtures("code_state")
+def test_card_stores_the_description(
+    data: pd.DataFrame, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from stock_prediction.card import fill
+
+    version = register_lightgbm(data)
+    capsys.readouterr()
+
+    run(monkeypatch, "card", "--version", str(version), "--card", str(CARD))
+
+    assert capsys.readouterr().out == ""
+    assert _description(version) == fill(CARD.read_text(encoding="utf-8"), version)
+
+
+@pytest.mark.parametrize(
+    ("text", "error"),
+    [(None, "cannot read the model card"), ("$horizon and $nope\n", "placeholders: $nope")],
+)
+@pytest.mark.usefixtures("params_file")
+def test_train_with_a_bad_card_exits_before_registering(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    text: str | None,
+    error: str,
+) -> None:
+    write_features_and_target(tmp_path, signal=0.01)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "stock_prediction.registry.version_tags", lambda files: {"git_dirty": "false"}
+    )
+    path = tmp_path / "card.md"
+    if text is not None:
+        path.write_text(text, encoding="utf-8")
+
+    with pytest.raises(SystemExit) as exit_info:
+        run(monkeypatch, "train", "--features-dir", ".", "--model", "ridge", "--card", str(path))
+
+    assert exit_info.value.code == 1
+    assert error in caplog.text
+    assert mlflow.MlflowClient().search_registered_models() == []
 
 
 def test_propose_dry_run_needs_no_app_credentials(

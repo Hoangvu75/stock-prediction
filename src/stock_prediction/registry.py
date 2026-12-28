@@ -193,7 +193,7 @@ def champion() -> int:
     return int(mlflow.MlflowClient().get_model_version_by_alias(MODEL_NAME, CHAMPION).version)
 
 
-def _run_of(version: int) -> tuple[mlflow.MlflowClient, str]:
+def run_of(version: int) -> tuple[mlflow.MlflowClient, str]:
     client = mlflow.MlflowClient()
     run_id = client.get_model_version(MODEL_NAME, str(version)).run_id
     if run_id is None:
@@ -203,13 +203,13 @@ def _run_of(version: int) -> tuple[mlflow.MlflowClient, str]:
 
 def learned_until(version: int) -> pd.Timestamp:
     """The last session this version was trained on."""
-    client, run_id = _run_of(version)
+    client, run_id = run_of(version)
     return pd.Timestamp(client.get_run(run_id).data.params["train_end"])
 
 
 def learned_from(version: int) -> pd.DataFrame:
     """The features this version learned from, as they were when it was trained."""
-    client, run_id = _run_of(version)
+    client, run_id = run_of(version)
     names = {artifact.path for artifact in client.list_artifacts(run_id)}
     if REFERENCE not in names:
         raise NoReferenceError(f"the run of version {version} has no {REFERENCE}")
