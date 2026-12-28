@@ -1571,3 +1571,106 @@ def test_compare_scores_missing_file_exits(
 
     assert exit_info.value.code == 1
     assert caplog.text
+
+
+FOREIGN_SYMBOLS = [f"S{i:02d}" for i in range(25)]
+FOREIGN_UNIVERSE = (
+    "index: TEST\nsize: 25\nbase:\n  effective_from: 2026-01-01\n  symbols: ["
+    + ", ".join(FOREIGN_SYMBOLS)
+    + "]\n"
+)
+FOREIGN_ROW = {
+    "totalBuyVolume": 10,
+    "totalBuyTradedAmount": 1_000_000_000,
+    "totalSellVolume": 4,
+    "totalSellTradedAmount": 400_000_000,
+    "foreignerOrderLimitQuantity": 100,
+    "time": "2026-04-09 15:00:00",
+}
+
+
+def test_save_foreign_writes_sessions_from_the_price_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from stock_prediction.data.sources import VN_TZ
+
+    caplog.set_level(logging.INFO)
+    (tmp_path / "universe.yaml").write_text(FOREIGN_UNIVERSE, encoding="utf-8")
+    days = pd.to_datetime(["2026-04-07", "2026-04-08", "2026-04-09"])
+    pd.DataFrame({"symbol": "S00", "date": days}).to_parquet(tmp_path / "prices_dnse.parquet")
+    destination = tmp_path / "foreign"
+    monkeypatch.setattr(dnse_auth, "CREDENTIALS_FILE", tmp_path / "dnse.env")
+    monkeypatch.setenv("DNSE_API_KEY", "test-key")
+    monkeypatch.setenv("DNSE_API_SECRET", "test-secret")
+
+    class FixedTime(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> datetime:  # type: ignore[override]
+            return datetime.fromisoformat("2026-04-09T19:00:00+07:00").astimezone(tz)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        symbol = request.url.path.split("/")[2]
+        start = datetime.fromtimestamp(int(request.url.params["from"]), VN_TZ).date()
+        body = {**FOREIGN_ROW, "symbol": symbol, "time": f"{start.isoformat()} 15:00:00"}
+        return httpx.Response(200, json={"foreigners": [body]})
+
+    real_client = httpx.Client
+
+    def fake_client(*args: object, **kwargs: object) -> httpx.Client:
+        kwargs["transport"] = httpx.MockTransport(handler)
+        return real_client(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(cli, "datetime", FixedTime)
+    monkeypatch.setattr(httpx, "Client", fake_client)
+    argv = [
+        "prog",
+        "save-foreign",
+        "--to",
+        str(destination),
+        "--raw-dir",
+        str(tmp_path),
+        "--universe",
+        str(tmp_path / "universe.yaml"),
+    ]
+    monkeypatch.setattr("sys.argv", argv)
+
+    cli.main()
+
+    assert not (destination / "2026-04-07.parquet").exists()
+    first = pd.read_parquet(destination / "2026-04-08.parquet")
+    second = pd.read_parquet(destination / "2026-04-09.parquet")
+    assert list(first["symbol"]) == FOREIGN_SYMBOLS
+    assert list(second["symbol"]) == FOREIGN_SYMBOLS
+    assert "2026-04-08: 25 rows" in caplog.text
+    assert "2026-04-09: 25 rows" in caplog.text
+
+
+def test_save_foreign_without_a_key_exits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    (tmp_path / "universe.yaml").write_text(FOREIGN_UNIVERSE, encoding="utf-8")
+    pd.DataFrame({"symbol": "S00", "date": pd.to_datetime(["2026-04-09"])}).to_parquet(
+        tmp_path / "prices_dnse.parquet"
+    )
+    monkeypatch.setattr(dnse_auth, "CREDENTIALS_FILE", tmp_path / "missing.env")
+    monkeypatch.delenv("DNSE_API_KEY", raising=False)
+    monkeypatch.delenv("DNSE_API_SECRET", raising=False)
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "prog",
+            "save-foreign",
+            "--to",
+            str(tmp_path / "out"),
+            "--raw-dir",
+            str(tmp_path),
+            "--universe",
+            str(tmp_path / "universe.yaml"),
+        ],
+    )
+
+    with pytest.raises(SystemExit, match="1"):
+        cli.main()
+
+    assert "DNSE_API_KEY" in caplog.text
+    assert not (tmp_path / "out").exists()
