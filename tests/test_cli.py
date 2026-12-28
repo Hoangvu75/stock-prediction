@@ -1524,7 +1524,7 @@ def test_seed_scores_and_compare_scores_write_and_print(
     cli.main()
 
     table = pd.read_parquet(scores)
-    assert list(table.columns) == ["seed", "date", "rank_ic", "stocks", "target_sum"]
+    assert list(table.columns) == ["seed", "symbol", "date", "prediction", "target"]
     assert set(table["seed"]) == {0, 1}
 
     capsys.readouterr()

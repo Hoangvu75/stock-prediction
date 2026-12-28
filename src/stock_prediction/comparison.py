@@ -25,7 +25,7 @@ TOO_GOOD = 0.15
 BLOCK = 20
 DRAWS = 10_000
 DRAW_SEED = 0
-COLUMNS = ["seed", "date", "rank_ic", "stocks", "target_sum"]
+COLUMNS = ["seed", "symbol", "date", "prediction", "target"]
 
 
 @dataclass(frozen=True)
@@ -42,8 +42,8 @@ class Comparison:
     new_rows: int
     old_seeds: int
     new_seeds: int
-    same_exam: bool
-    differs: tuple[str, ...]
+    shared_rows: int
+    same_answers: bool
     difference: float
     low: float
     high: float
@@ -52,23 +52,22 @@ class Comparison:
 def _one_seed(data: pd.DataFrame, params: Mapping[str, Any], seed: int) -> pd.DataFrame:
     make_model = partial(LightGbmModel, **{**params, "random_state": seed})
     predictions = walk_forward(data, {"lightgbm": make_model})
-    daily = score(predictions, ["date"])
-    counted = predictions.groupby("date", sort=False).agg(
-        stocks=("symbol", "size"), target_sum=("target", "sum")
-    )
-    daily = daily.merge(counted.reset_index(), on="date")
-    daily.insert(0, "seed", seed)
-    return daily[COLUMNS]
+    out = predictions.loc[:, ["symbol", "date", "prediction", "target"]].copy()
+    out.insert(0, "seed", seed)
+    return out
 
 
 def seed_scores(data: pd.DataFrame, params: Mapping[str, Any], seeds: int) -> pd.DataFrame:
-    """Walk-forward rank_ic of LightGBM for seeds 0 .. seeds-1, one row per seed and session."""
+    """Walk-forward predictions of LightGBM for seeds 0 .. seeds-1, one row per seed and stock."""
     if seeds < 1:
         raise ValueError("need at least one seed")
     workers = min(seeds, cpu_count() or 1)
     with ThreadPoolExecutor(workers) as pool:
         frames = list(pool.map(partial(_one_seed, data, params), range(seeds)))
-    return pd.concat(frames, ignore_index=True)
+    scores = pd.concat(frames, ignore_index=True)
+    scores["seed"] = scores["seed"].astype("int16")
+    scores["symbol"] = scores["symbol"].astype("category")
+    return scores[COLUMNS]
 
 
 def _require(side: pd.DataFrame, name: str) -> None:
@@ -79,45 +78,58 @@ def _require(side: pd.DataFrame, name: str) -> None:
         raise ValueError(f"{name} is missing {', '.join(missing)}")
 
 
-def _exam(side: pd.DataFrame) -> pd.DataFrame:
-    """One row per session: how many stocks, and the sum of the answers."""
-    return (
-        side.groupby("date", sort=True)
-        .agg(
-            stocks=("stocks", "first"),
-            target_sum=("target_sum", "first"),
-            stock_kinds=("stocks", "nunique"),
-            sum_kinds=("target_sum", "nunique"),
+def _require_same_rows(side: pd.DataFrame, name: str) -> None:
+    seeds = int(side["seed"].nunique())
+    counts = side.groupby("seed", sort=False).size()
+    duplicated = bool(side.duplicated(["seed", "symbol", "date"]).any())
+    per_pair = side.groupby(["symbol", "date"], sort=False, observed=True).size()
+    aligned = int(counts.nunique()) == 1 and not duplicated and bool((per_pair == seeds).all())
+    if not aligned:
+        raise ValueError(f"{name} does not have the same rows for every seed")
+
+
+def _pairs(side: pd.DataFrame) -> pd.DataFrame:
+    first = side["seed"].iloc[0]
+    pairs: pd.DataFrame = side.loc[side["seed"] == first, ["symbol", "date"]].copy()
+    pairs["symbol"] = pairs["symbol"].astype(str)
+    return pairs
+
+
+def _restrict(side: pd.DataFrame, shared: pd.DataFrame) -> pd.DataFrame:
+    keyed = side.copy()
+    keyed["symbol"] = keyed["symbol"].astype(str)
+    return keyed.merge(shared, on=["symbol", "date"], how="inner")
+
+
+def _daily(side: pd.DataFrame) -> pd.DataFrame:
+    frames: list[pd.DataFrame] = []
+    for seed, rows in side.groupby("seed", sort=True):
+        daily = score(rows, ["date"])[["date", "rank_ic"]]
+        daily.insert(0, "seed", seed)
+        frames.append(daily)
+    return pd.concat(frames, ignore_index=True)
+
+
+def _answers_agree(old: pd.DataFrame, new: pd.DataFrame, shared: pd.DataFrame) -> bool:
+    old_first = old["seed"].iloc[0]
+    new_first = new["seed"].iloc[0]
+    left = old.loc[old["seed"] == old_first, ["symbol", "date", "target"]].copy()
+    right = new.loc[new["seed"] == new_first, ["symbol", "date", "target"]].copy()
+    left["symbol"] = left["symbol"].astype(str)
+    right["symbol"] = right["symbol"].astype(str)
+    paired = (
+        shared.merge(left, on=["symbol", "date"], how="left")
+        .merge(right, on=["symbol", "date"], how="left", suffixes=("_old", "_new"))
+        .sort_values(["symbol", "date"], ignore_index=True)
+    )
+    return bool(
+        np.allclose(
+            paired["target_old"].to_numpy(),
+            paired["target_new"].to_numpy(),
+            rtol=1e-9,
+            atol=1e-12,
         )
-        .reset_index()
     )
-
-
-def _close(left: pd.Series, right: pd.Series) -> bool:
-    return bool(np.allclose(left.to_numpy(), right.to_numpy(), rtol=1e-9, atol=1e-12))
-
-
-def _what_differs(old: pd.DataFrame, new: pd.DataFrame) -> tuple[str, ...]:
-    old_exam, new_exam = _exam(old), _exam(new)
-    differs: list[str] = []
-    if not old_exam["date"].equals(new_exam["date"]):
-        differs.append("sessions")
-    shared = old_exam.merge(new_exam, on="date", suffixes=("_old", "_new"))
-    mixed = (
-        bool((old_exam["stock_kinds"] > 1).any())
-        or bool((new_exam["stock_kinds"] > 1).any())
-        or (not shared.empty and not bool((shared["stocks_old"] == shared["stocks_new"]).all()))
-    )
-    if mixed:
-        differs.append("number of stocks")
-    answers_changed = (
-        bool((old_exam["sum_kinds"] > 1).any())
-        or bool((new_exam["sum_kinds"] > 1).any())
-        or (not shared.empty and not _close(shared["target_sum_old"], shared["target_sum_new"]))
-    )
-    if answers_changed:
-        differs.append("the answers")
-    return tuple(differs)
 
 
 def _seed_means(side: pd.DataFrame) -> pd.Series:
@@ -140,16 +152,22 @@ def _interval(difference: npt.NDArray[np.float64]) -> tuple[float, float]:
 
 
 def compare(old: pd.DataFrame, new: pd.DataFrame) -> Comparison:
-    """Means, spread across seeds, and a 95% interval of the difference on the shared sessions."""
+    """Means, spread across seeds, and a 95% interval of the difference on the shared rows."""
     _require(old, "old")
     _require(new, "new")
-    old_daily, new_daily = _per_session(old), _per_session(new)
-    shared = old_daily.index.intersection(new_daily.index).sort_values()
-    if len(shared) < BLOCK:
-        raise ValueError(f"only {len(shared)} sessions in common, need {BLOCK}")
-    old_means, new_means = _seed_means(old), _seed_means(new)
-    differs = _what_differs(old, new)
-    low, high = _interval((new_daily.loc[shared] - old_daily.loc[shared]).to_numpy())
+    _require_same_rows(old, "old")
+    _require_same_rows(new, "new")
+    old_pairs, new_pairs = _pairs(old), _pairs(new)
+    shared = old_pairs.merge(new_pairs, on=["symbol", "date"], how="inner")
+    shared_sessions = int(shared["date"].nunique())
+    if shared_sessions < BLOCK:
+        raise ValueError(f"only {shared_sessions} sessions in common, need {BLOCK}")
+    old_daily = _daily(_restrict(old, shared))
+    new_daily = _daily(_restrict(new, shared))
+    old_means, new_means = _seed_means(old_daily), _seed_means(new_daily)
+    old_session, new_session = _per_session(old_daily), _per_session(new_daily)
+    common = old_session.index.intersection(new_session.index).sort_values()
+    low, high = _interval((new_session.loc[common] - old_session.loc[common]).to_numpy())
     return Comparison(
         old_mean=float(old_means.mean()),
         new_mean=float(new_means.mean()),
@@ -159,12 +177,12 @@ def compare(old: pd.DataFrame, new: pd.DataFrame) -> Comparison:
         new_high=float(new_means.max()),
         old_sessions=int(old["date"].nunique()),
         new_sessions=int(new["date"].nunique()),
-        old_rows=int(_exam(old)["stocks"].sum()),
-        new_rows=int(_exam(new)["stocks"].sum()),
+        old_rows=len(old_pairs),
+        new_rows=len(new_pairs),
         old_seeds=int(old["seed"].nunique()),
         new_seeds=int(new["seed"].nunique()),
-        same_exam=not differs,
-        differs=differs,
+        shared_rows=len(shared),
+        same_answers=_answers_agree(old, new, shared),
         difference=float(new_means.mean() - old_means.mean()),
         low=low,
         high=high,
@@ -189,18 +207,37 @@ def _trainings(result: Comparison) -> str:
     return f"{result.old_seeds} and {result.new_seeds}"
 
 
+def _shared_line(result: Comparison) -> str | None:
+    if result.old_rows == result.shared_rows == result.new_rows:
+        return None
+    parts = [f"Compared on the {_count(result.shared_rows)} predictions that both sides have."]
+    missing_on_new = result.old_rows - result.shared_rows
+    missing_on_old = result.new_rows - result.shared_rows
+    if missing_on_new:
+        parts.append(
+            f"This pull request has no prediction for {_count(missing_on_new)} that main has."
+        )
+    if missing_on_old:
+        parts.append(
+            f"Main has no prediction for {_count(missing_on_old)} that this pull request has."
+        )
+    return " ".join(parts)
+
+
 def _sentence(result: Comparison) -> str:
     gap = (
         f"The difference is {_signed(result.difference)}, and luck alone moves it anywhere "
         f"between {_signed(result.low)} and {_signed(result.high)}."
     )
-    if not result.same_exam:
-        what = ", ".join(result.differs)
-        return f"**The scores cannot be compared.** What differs: {what}."
     if result.new_mean > TOO_GOOD:
         return (
             "**Too good to be true.** An honest model for this problem reaches about 0.05. "
             "Look for a feature that knows the future before anything else."
+        )
+    if not result.same_answers:
+        return (
+            "**The scores cannot be compared.** The two sides have different answers "
+            "(`target`) for the same stock and day."
         )
     if result.difference == result.low == result.high == 0:
         return "**Exactly the same.** Every training gives the same scores on both sides."
@@ -236,4 +273,7 @@ def comment(result: Comparison) -> str:
             ),
         ]
     )
-    return f"{table}\n\n{_sentence(result)}\n"
+    shared = _shared_line(result)
+    if shared is None:
+        return f"{table}\n\n{_sentence(result)}\n"
+    return f"{table}\n\n{shared}\n\n{_sentence(result)}\n"
