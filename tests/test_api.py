@@ -1,6 +1,7 @@
 import json
 import logging
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -12,7 +13,7 @@ import pandas as pd
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
-from psycopg_pool import ConnectionPool
+from psycopg_pool import ConnectionPool, PoolTimeout
 
 from stock_prediction import api, online
 from stock_prediction.features import FEATURES
@@ -41,8 +42,9 @@ def store(
     root: Path,
     day: str,
     symbols: list[str],
+    **options: Any,
 ) -> None:
-    write_session(root, day, symbols)
+    write_session(root, day, symbols, **options)
     online.materialize(str(root), db, None)
 
 
@@ -71,6 +73,33 @@ def answering(
 
 def client_for(pool: ConnectionPool, model: httpx.Client, name: str = MODEL) -> TestClient:
     return TestClient(api.create_app(pool, model, name))
+
+
+def sent(request: httpx.Request) -> dict[str, Any]:
+    instances = json.loads(request.content)["instances"]
+    assert isinstance(instances, list) and len(instances) == 1
+    features = instances[0]
+    assert isinstance(features, dict)
+    return features
+
+
+# What the pool raises while PostgreSQL restarts: no connection in time, or one that breaks
+TIMEOUT = PoolTimeout("couldn't get a connection after 2.00 sec")
+AWAY = [TIMEOUT, psycopg.OperationalError("server closed the connection unexpectedly")]
+
+
+@contextmanager
+def database_away(pool: ConnectionPool, error: Exception = TIMEOUT) -> Iterator[list[str]]:
+    """Every connection asked of the pool fails until the block ends; the list counts them."""
+    asked: list[str] = []
+
+    def refuse(*_args: object, **_kwargs: object) -> Any:
+        asked.append("connection")
+        raise error
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(pool, "connection", refuse)
+        yield asked
 
 
 @pytest.mark.usefixtures("code_state")
@@ -486,3 +515,168 @@ def test_an_unhandled_exception_counts_as_500(
     assert _count(app.state.metrics, "500") == 1
     assert _count(app.state.metrics, "200") == 0
     assert app.state.metrics.get_sample_value("api_request_seconds_count") == 1
+
+
+def _without_database(metrics: Any) -> float | None:
+    value = metrics.get_sample_value("api_answers_without_database_total")
+    return None if value is None else float(value)
+
+
+@pytest.mark.parametrize("error", AWAY, ids=["pool-timeout", "connection-lost"])
+def test_while_the_database_is_away_every_symbol_of_the_held_session_answers(
+    db: psycopg.Connection[tuple[object, ...]],
+    pool: ConnectionPool,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    error: Exception,
+) -> None:
+    store(db, tmp_path, "2026-12-24", ["AAA", "BBB", "CCC"])
+    columns = {"ret_1": [0.1, 0.2], "rsi_14": [50.0, 60.0]}
+    store(db, tmp_path, "2026-12-25", ["AAA", "BBB"], feature_columns=columns)
+    model, seen = answering()
+    caplog.set_level(logging.WARNING)
+    with client_for(pool, model) as client:
+        assert client.get("/predictions/AAA").status_code == 200
+        caplog.clear()
+        with database_away(pool, error):
+            first = client.get("/predictions/AAA")
+            other = client.get("/predictions/BBB")
+            left = client.get("/predictions/CCC")
+            unknown = client.get("/predictions/ZZZ")
+
+    assert first.status_code == 200
+    assert first.json()["session"] == "2026-12-25"
+    assert other.status_code == 200
+    assert other.json()["symbol"] == "BBB"
+    assert other.json()["session"] == "2026-12-25"
+    assert [sent(request)["ret_1"] for request in seen] == [0.1, 0.1, 0.2]
+    assert [sent(request)["rsi_14"] for request in seen] == [50.0, 50.0, 60.0]
+    assert left.status_code == 404
+    assert left.json()["detail"] == "CCC has no features for session 2026-12-25"
+    assert unknown.status_code == 404
+    assert unknown.json()["detail"] == "ZZZ has no features for session 2026-12-25"
+    warnings = [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == api.__name__ and record.levelno == logging.WARNING
+    ]
+    assert len(warnings) == 4
+    assert all("2026-12-25" in warning for warning in warnings)
+
+
+def test_the_latest_session_is_held_from_startup(
+    db: psycopg.Connection[tuple[object, ...]], pool: ConnectionPool, tmp_path: Path
+) -> None:
+    store(db, tmp_path, "2026-12-25", ["BSR"])
+    model, seen = answering()
+    with client_for(pool, model) as client, database_away(pool):
+        response = client.get("/predictions/BSR")
+
+    assert response.status_code == 200
+    assert response.json()["session"] == "2026-12-25"
+    assert len(seen) == 1
+
+
+def test_nothing_held_and_the_database_away_is_unavailable(
+    db: psycopg.Connection[tuple[object, ...]],
+    pool: ConnectionPool,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.ERROR)
+    store(db, tmp_path, "2026-12-25", ["BSR"])
+    model, seen = answering()
+    app = api.create_app(pool, model, MODEL)
+    # Away before startup: the session is in the database but was never held
+    with database_away(pool), TestClient(app) as client:
+        response = client.get("/predictions/BSR")
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "the database does not answer"
+    assert "does not answer" in caplog.text
+    assert seen == []
+    assert _without_database(app.state.metrics) == 0
+
+
+def test_answers_from_memory_are_counted(
+    db: psycopg.Connection[tuple[object, ...]], pool: ConnectionPool, tmp_path: Path
+) -> None:
+    store(db, tmp_path, "2026-12-25", ["AAA"])
+    model, _ = answering()
+    app = api.create_app(pool, model, MODEL)
+    metrics = app.state.metrics
+    assert _without_database(metrics) == 0
+    with TestClient(app) as client:
+        assert client.get("/predictions/AAA").status_code == 200
+        assert _without_database(metrics) == 0
+        with database_away(pool):
+            assert client.get("/predictions/AAA").status_code == 200
+            assert client.get("/predictions/AAA").status_code == 200
+            assert client.get("/predictions/ZZZ").status_code == 404
+
+    assert _without_database(metrics) == 2
+    assert _count(metrics, "200") == 3
+
+
+def test_an_answer_from_memory_is_logged_for_later_and_no_insert_is_tried(
+    db: psycopg.Connection[tuple[object, ...]],
+    pool: ConnectionPool,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.ERROR)
+    store(db, tmp_path, "2026-12-25", ["BSR"])
+    model, _ = answering(prediction=0.047, version=5)
+    with client_for(pool, model) as client:
+        with database_away(pool) as asked:
+            response = client.get("/predictions/BSR")
+        assert client.get("/predictions/BSR").status_code == 200
+
+    assert response.status_code == 200
+    assert response.json()["prediction"] == 0.047
+    assert asked == ["connection"]
+    line = "could not record symbol=BSR session=2026-12-25 prediction=0.047 model_version=5"
+    assert line in caplog.text
+    assert logged(db) == [("BSR", SESSION, 0.047, 5)]
+
+
+def test_a_new_session_is_used_at_once_and_held_for_the_next_failure(
+    db: psycopg.Connection[tuple[object, ...]], pool: ConnectionPool, tmp_path: Path
+) -> None:
+    store(db, tmp_path, "2026-12-24", ["AAA", "BBB"])
+    model, seen = answering()
+    with client_for(pool, model) as client:
+        with database_away(pool):
+            before = client.get("/predictions/BBB")
+        columns = {"ret_1": [0.3, 0.4], "rsi_14": [50.0, 50.0]}
+        store(db, tmp_path, "2026-12-25", ["AAA", "BBB"], feature_columns=columns)
+        back = client.get("/predictions/AAA")
+        with database_away(pool):
+            after = client.get("/predictions/BBB")
+
+    assert before.json()["session"] == "2026-12-24"
+    assert back.json()["session"] == "2026-12-25"
+    assert after.status_code == 200
+    assert after.json()["session"] == "2026-12-25"
+    assert [sent(request)["ret_1"] for request in seen] == [0.1, 0.3, 0.4]
+    assert logged(db) == [("AAA", SESSION, 0.047, 5)]
+
+
+def test_a_changed_feature_in_the_same_session_is_held(
+    db: psycopg.Connection[tuple[object, ...]], pool: ConnectionPool, tmp_path: Path
+) -> None:
+    store(db, tmp_path, "2026-12-25", ["AAA", "BBB"])
+    model, seen = answering()
+    with client_for(pool, model) as client:
+        columns = {"ret_1": [0.5, 0.1], "rsi_14": [50.0, 50.0]}
+        write_session(tmp_path, "2026-12-25", ["AAA", "BBB"], feature_columns=columns)
+        # Given the session: without it, one already stored is skipped
+        online.materialize(str(tmp_path), db, SESSION)
+        changed = client.get("/predictions/AAA")
+        with database_away(pool):
+            held = client.get("/predictions/AAA")
+
+    assert changed.status_code == 200
+    assert held.status_code == 200
+    assert held.json()["session"] == "2026-12-25"
+    assert [sent(request)["ret_1"] for request in seen] == [0.5, 0.5]

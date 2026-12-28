@@ -2,6 +2,7 @@
 
 import logging
 import math
+import threading
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from datetime import date
@@ -56,6 +57,13 @@ LEFT JOIN features AS held
     ON held.session = latest.session AND held.symbol = %s
 """
 
+# Every symbol of the latest session, to answer while the database restarts
+_SESSION = """
+SELECT session, symbol, features
+FROM features
+WHERE session = (SELECT max(session) FROM features)
+"""
+
 Symbol = Annotated[str, Path(pattern=r"^[A-Za-z0-9]{1,10}$")]
 # The API waits on the database and the model; the long buckets catch a stall
 _SECONDS = (0.005, 0.01, 0.02, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10)
@@ -67,6 +75,50 @@ class Prediction(BaseModel):
     prediction: float = Field(description="Predicted return over the next horizon sessions")
     horizon: int = Field(description="Number of trading sessions the return covers")
     model_version: int = Field(description="Model version that produced the prediction")
+
+
+class _Held:
+    """The latest session known and the features of all its symbols, as the database had them."""
+
+    def __init__(self) -> None:
+        # Only ever replaced whole: a call in another thread sees the old session or the new one
+        self._latest: tuple[date, dict[str, object]] | None = None
+        # Two loads at once could end in the wrong order and keep the older session
+        self._loading = threading.Lock()
+
+    def lookup(self, symbol: str) -> tuple[date, object] | None:
+        latest = self._latest
+        if latest is None:
+            return None
+        session, features = latest
+        return session, features.get(symbol)
+
+    def current(self, symbol: str, session: object, features: object) -> bool:
+        latest = self._latest
+        if latest is None:
+            return session is None
+        return latest[0] == session and latest[1].get(symbol) == features
+
+    def refresh(
+        self, connection: psycopg.Connection[Any], symbol: str, session: object, features: object
+    ) -> None:
+        """Load the whole latest session unless this symbol's row is already held as it is."""
+        if self.current(symbol, session, features):
+            return
+        with self._loading:
+            # Another call may have loaded it while this one waited
+            if self.current(symbol, session, features):
+                return
+            self.load(connection)
+
+    def load(self, connection: psycopg.Connection[Any]) -> None:
+        rows = connection.execute(_SESSION).fetchall()
+        held: dict[str, object] = {}
+        session: date | None = None
+        for row_session, row_symbol, row_features in rows:
+            session = row_session
+            held[row_symbol] = row_features
+        self._latest = None if session is None else (session, held)
 
 
 def _prepare(connection: psycopg.Connection[Any]) -> None:
@@ -113,12 +165,24 @@ def create_app(pool: ConnectionPool, model: httpx.Client, model_name: str) -> Fa
     # Prometheus cannot see the first increase of a series that is born with a value
     for status in ("200", "404", "422", "500", "502", "503"):
         requests.labels(status=status)
+    without_database = Counter(
+        "api_answers_without_database",
+        "Predictions answered from the features held in memory: the database did not answer",
+        registry=metrics,
+    )
+    held = _Held()
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         pool.open()
         # Longer than this and Kubernetes should start the process again
         pool.wait(timeout=30)
+        try:
+            with pool.connection() as connection:
+                held.load(connection)
+        except (psycopg.Error, PoolTimeout) as error:
+            # As before: the calls answer 503 until the pipeline has stored a session
+            logger.warning("no session held yet: %s", error)
         try:
             yield
         finally:
@@ -151,9 +215,14 @@ def create_app(pool: ConnectionPool, model: httpx.Client, model_name: str) -> Fa
     @app.get("/predictions/{symbol}")
     def predict(symbol: Symbol) -> Prediction:
         symbol = symbol.upper()
-        session, features = _features(pool, symbol)
+        session, features, from_memory = _features(pool, held, symbol)
         prediction, version = _ask(model, model_name, features)
-        _record(pool, symbol, session, prediction, version)
+        if from_memory:
+            without_database.inc()
+            # Waiting for the pool again would double the time of the call
+            _unrecorded(symbol, session, prediction, version, "the database did not answer")
+        else:
+            _record(pool, symbol, session, prediction, version)
         return Prediction(
             symbol=symbol,
             session=session,
@@ -165,13 +234,27 @@ def create_app(pool: ConnectionPool, model: httpx.Client, model_name: str) -> Fa
     return app
 
 
-def _features(pool: ConnectionPool, symbol: str) -> tuple[date, dict[str, Any]]:
+def _features(pool: ConnectionPool, held: _Held, symbol: str) -> tuple[date, dict[str, Any], bool]:
+    """The features of the symbol, and whether they come from memory instead of the database."""
+    from_memory = False
     try:
         with pool.connection() as connection:
             row = connection.execute(_LATEST, (symbol,)).fetchone()
+            if row is not None:
+                try:
+                    held.refresh(connection, symbol, row[0], row[1])
+                except psycopg.Error as error:
+                    # The row is read already: answer from it, and load on the next call
+                    logger.error("could not load the latest session: %s", error)
     except (psycopg.Error, PoolTimeout) as error:
-        logger.error("the database does not answer: %s", error)
-        raise HTTPException(status_code=503, detail="the database does not answer") from None
+        row = held.lookup(symbol)
+        if row is None:
+            logger.error("the database does not answer: %s", error)
+            raise HTTPException(status_code=503, detail="the database does not answer") from None
+        logger.warning(
+            "the database does not answer, using session %s held in memory: %s", row[0], error
+        )
+        from_memory = True
     if row is None or row[0] is None:
         raise HTTPException(status_code=503, detail="no features yet")
     session, features = row
@@ -179,7 +262,7 @@ def _features(pool: ConnectionPool, symbol: str) -> tuple[date, dict[str, Any]]:
         raise HTTPException(
             status_code=404, detail=f"{symbol} has no features for session {session}"
         )
-    return session, features
+    return session, features, from_memory
 
 
 def _ask(model: httpx.Client, model_name: str, features: dict[str, Any]) -> tuple[float, int]:
@@ -243,12 +326,16 @@ def _record(
                 (symbol, session, prediction, version),
             )
     except Exception as error:
-        # The caller already has a right answer; the line is enough to insert the row later
-        logger.error(
-            "could not record symbol=%s session=%s prediction=%s model_version=%s: %s",
-            symbol,
-            session,
-            prediction,
-            version,
-            error,
-        )
+        _unrecorded(symbol, session, prediction, version, error)
+
+
+def _unrecorded(symbol: str, session: date, prediction: float, version: int, error: object) -> None:
+    # The caller already has a right answer; the line is enough to insert the row later
+    logger.error(
+        "could not record symbol=%s session=%s prediction=%s model_version=%s: %s",
+        symbol,
+        session,
+        prediction,
+        version,
+        error,
+    )
