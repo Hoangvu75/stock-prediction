@@ -8,6 +8,7 @@ from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime, time
 from itertools import takewhile
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pandas as pd
@@ -15,6 +16,8 @@ import yaml
 
 from stock_prediction.backtest import backtest as trade
 from stock_prediction.backtest import summarise, yearly
+from stock_prediction.comparison import comment, seed_scores
+from stock_prediction.comparison import compare as compare_tables
 from stock_prediction.data.calendar import trading_sessions
 from stock_prediction.data.compare import compare_sources
 from stock_prediction.data.dnse_auth import DnseAuth, MissingCredentialsError
@@ -173,6 +176,48 @@ def tune(args: argparse.Namespace) -> None:
     data, files = _training_data(args.features_dir)
     best = search(data, args.model, args.trials, version_tags(files))
     _write_params(args.params, args.model, best)
+
+
+def _lightgbm_params(path: Path) -> dict[str, Any]:
+    loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if not isinstance(loaded, dict) or "lightgbm" not in loaded:
+        raise ValueError(f"{path} has no lightgbm section")
+    params = loaded["lightgbm"]
+    if not isinstance(params, dict):
+        raise ValueError(f"{path} has no lightgbm section")
+    # Keep integers as integers: LightGBM refuses n_estimators 10.0
+    return params
+
+
+def write_seed_scores(args: argparse.Namespace) -> None:
+    if args.seeds < 1:
+        logger.error("need at least one seed")
+        raise SystemExit(1)
+    try:
+        data, _files = _training_data(args.features_dir)
+        scores = seed_scores(data, _lightgbm_params(args.params), args.seeds)
+    except (OSError, ValueError, KeyError, yaml.YAMLError) as error:
+        logger.error("%s", error)
+        raise SystemExit(1) from None
+    write_atomically(scores, args.output)
+    logger.info(
+        "scored %d seeds on %d sessions",
+        scores["seed"].nunique(),
+        scores["date"].nunique(),
+    )
+
+
+def compare_seed_scores(args: argparse.Namespace) -> None:
+    try:
+        result = compare_tables(pd.read_parquet(args.old), pd.read_parquet(args.new))
+    except (OSError, ValueError, KeyError) as error:
+        logger.error("%s", error)
+        raise SystemExit(1) from None
+    text = comment(result)
+    if args.output is None:
+        print(text, end="")
+        return
+    args.output.write_text(text, encoding="utf-8")
 
 
 def evaluate(args: argparse.Namespace) -> None:
@@ -700,6 +745,23 @@ def build_parser() -> argparse.ArgumentParser:
     command.add_argument("--features-dir", type=Path, default=Path("data/features"))
     command.add_argument("--params", type=Path, default=Path("params.yaml"))
     command.set_defaults(run=tune)
+
+    command = commands.add_parser(
+        "seed-scores", help="walk-forward rank_ic of LightGBM, once per random seed"
+    )
+    command.add_argument("--features-dir", type=Path, default=Path("data/features"))
+    command.add_argument("--params", type=Path, default=Path("params.yaml"))
+    command.add_argument("--seeds", type=int, default=10)
+    command.add_argument("--output", type=Path, required=True)
+    command.set_defaults(run=write_seed_scores)
+
+    command = commands.add_parser(
+        "compare-scores", help="say whether a pull request's scores beat main"
+    )
+    command.add_argument("old", type=Path)
+    command.add_argument("new", type=Path)
+    command.add_argument("--output", type=Path, help="write the comment here instead of stdout")
+    command.set_defaults(run=compare_seed_scores)
 
     command = commands.add_parser("evaluate", help="walk-forward evaluation of every model")
     command.add_argument("--features-dir", type=Path, default=Path("data/features"))
