@@ -690,6 +690,47 @@ def test_api_requires_model_url_and_name(monkeypatch: pytest.MonkeyPatch, argv: 
     assert exit_info.value.code == 2
 
 
+class _Served:
+    state = type("State", (), {"metrics": None})()
+
+
+class _Pool:
+    def close(self) -> None:
+        return None
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["serve", "--name", "vn30-return-5d"],
+        ["api", "--model-url", "http://model", "--model-name", "vn30-return-5d"],
+    ],
+)
+def test_both_servers_keep_an_idle_connection_past_the_gateway(
+    monkeypatch: pytest.MonkeyPatch, argv: list[str]
+) -> None:
+    import uvicorn
+
+    seen: dict[str, object] = {}
+
+    def run(_app: object, **kwargs: object) -> None:
+        seen.update(kwargs)
+
+    monkeypatch.setattr(uvicorn, "run", run)
+    monkeypatch.setattr("prometheus_client.start_http_server", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr("stock_prediction.serving.create_app", lambda _name, _directory: _Served())
+    monkeypatch.setattr("stock_prediction.api.connection_pool", _Pool)
+    monkeypatch.setattr("stock_prediction.api.create_app", lambda _pool, _model, _name: _Served())
+    monkeypatch.setattr(cli, "_model_client", lambda _url, _host: HeldConnection(object()))
+    monkeypatch.setattr("sys.argv", ["prog", *argv])
+
+    cli.main()
+
+    keep_alive = seen["timeout_keep_alive"]
+    assert isinstance(keep_alive, int | float)
+    assert keep_alive > 60
+
+
 class HeldConnection:
     """Hand the test connection to the CLI without closing it afterwards."""
 

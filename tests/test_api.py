@@ -1,5 +1,6 @@
 import json
 import logging
+import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import date
@@ -560,7 +561,8 @@ def test_while_the_database_is_away_every_symbol_of_the_held_session_answers(
         for record in caplog.records
         if record.name == api.__name__ and record.levelno == logging.WARNING
     ]
-    assert len(warnings) == 4
+    # Only the first call asked the pool; the others answered from memory without trying
+    assert len(warnings) == 1
     assert all("2026-12-25" in warning for warning in warnings)
 
 
@@ -623,13 +625,17 @@ def test_an_answer_from_memory_is_logged_for_later_and_no_insert_is_tried(
     pool: ConnectionPool,
     tmp_path: Path,
     caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     caplog.set_level(logging.ERROR)
     store(db, tmp_path, "2026-12-25", ["BSR"])
     model, _ = answering(prediction=0.047, version=5)
+    now = [0.0]
+    monkeypatch.setattr(api, "monotonic", lambda: now[0])
     with client_for(pool, model) as client:
         with database_away(pool) as asked:
             response = client.get("/predictions/BSR")
+        now[0] += api._RETRY_AFTER
         assert client.get("/predictions/BSR").status_code == 200
 
     assert response.status_code == 200
@@ -641,15 +647,21 @@ def test_an_answer_from_memory_is_logged_for_later_and_no_insert_is_tried(
 
 
 def test_a_new_session_is_used_at_once_and_held_for_the_next_failure(
-    db: psycopg.Connection[tuple[object, ...]], pool: ConnectionPool, tmp_path: Path
+    db: psycopg.Connection[tuple[object, ...]],
+    pool: ConnectionPool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     store(db, tmp_path, "2026-12-24", ["AAA", "BBB"])
     model, seen = answering()
+    now = [0.0]
+    monkeypatch.setattr(api, "monotonic", lambda: now[0])
     with client_for(pool, model) as client:
         with database_away(pool):
             before = client.get("/predictions/BBB")
         columns = {"ret_1": [0.3, 0.4], "rsi_14": [50.0, 50.0]}
         store(db, tmp_path, "2026-12-25", ["AAA", "BBB"], feature_columns=columns)
+        now[0] += api._RETRY_AFTER
         back = client.get("/predictions/AAA")
         with database_away(pool):
             after = client.get("/predictions/BBB")
@@ -680,3 +692,164 @@ def test_a_changed_feature_in_the_same_session_is_held(
     assert held.status_code == 200
     assert held.json()["session"] == "2026-12-25"
     assert [sent(request)["ret_1"] for request in seen] == [0.5, 0.5]
+
+
+def test_after_the_database_does_not_answer_later_calls_skip_the_pool(
+    db: psycopg.Connection[tuple[object, ...]],
+    pool: ConnectionPool,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    store(db, tmp_path, "2026-12-25", ["BSR"])
+    model, _ = answering()
+    caplog.set_level(logging.WARNING)
+    app = api.create_app(pool, model, MODEL)
+    with TestClient(app) as client:
+        assert client.get("/predictions/BSR").status_code == 200
+        caplog.clear()
+        with database_away(pool) as asked:
+            first = client.get("/predictions/BSR")
+            second = client.get("/predictions/BSR")
+            third = client.get("/predictions/BSR")
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert third.status_code == 200
+    assert asked == ["connection"]
+    assert _without_database(app.state.metrics) == 3
+    warnings = [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == api.__name__ and record.levelno == logging.WARNING
+    ]
+    assert len(warnings) == 1
+    assert "using session 2026-12-25 held in memory" in warnings[0]
+
+
+def test_while_the_database_is_away_one_call_asks_again_every_five_seconds(
+    db: psycopg.Connection[tuple[object, ...]],
+    pool: ConnectionPool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store(db, tmp_path, "2026-12-25", ["BSR"])
+    model, _ = answering()
+    now = [0.0]
+    monkeypatch.setattr(api, "monotonic", lambda: now[0])
+    with client_for(pool, model) as client:
+        assert client.get("/predictions/BSR").status_code == 200
+        with database_away(pool) as asked:
+            assert client.get("/predictions/BSR").status_code == 200
+            assert asked == ["connection"]
+            now[0] = 4.9
+            assert client.get("/predictions/BSR").status_code == 200
+            assert asked == ["connection"]
+            now[0] = 5.0
+            assert client.get("/predictions/BSR").status_code == 200
+            assert asked == ["connection", "connection"]
+            assert client.get("/predictions/BSR").status_code == 200
+            assert asked == ["connection", "connection"]
+            now[0] = 9.9
+            assert client.get("/predictions/BSR").status_code == 200
+            assert asked == ["connection", "connection"]
+            now[0] = 10.0
+            assert client.get("/predictions/BSR").status_code == 200
+            assert asked == ["connection", "connection", "connection"]
+
+
+def test_while_one_call_waits_in_the_pool_another_answers_from_memory(
+    db: psycopg.Connection[tuple[object, ...]],
+    pool: ConnectionPool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store(db, tmp_path, "2026-12-25", ["BSR"])
+    model, _ = answering()
+    now = [0.0]
+    monkeypatch.setattr(api, "monotonic", lambda: now[0])
+    started = threading.Event()
+    release = threading.Event()
+    asked: list[str] = []
+
+    def wait_then_fail(*_args: object, **_kwargs: object) -> Any:
+        asked.append("connection")
+        started.set()
+        if not release.wait(timeout=5):
+            raise TimeoutError("the waiting call was not released")
+        raise TIMEOUT
+
+    with client_for(pool, model) as client:
+        assert client.get("/predictions/BSR").status_code == 200
+        with database_away(pool):
+            assert client.get("/predictions/BSR").status_code == 200
+        now[0] = api._RETRY_AFTER
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(pool, "connection", wait_then_fail)
+            retrying: list[Any] = []
+
+            def retry() -> None:
+                retrying.append(client.get("/predictions/BSR"))
+
+            thread = threading.Thread(target=retry)
+            thread.start()
+            try:
+                assert started.wait(timeout=5)
+                other = client.get("/predictions/BSR")
+                assert asked == ["connection"]
+                assert other.status_code == 200
+            finally:
+                release.set()
+                thread.join(timeout=5)
+            assert not thread.is_alive()
+            assert retrying[0].status_code == 200
+            assert asked == ["connection"]
+
+
+def test_after_five_seconds_the_database_is_used_again_and_recorded(
+    db: psycopg.Connection[tuple[object, ...]],
+    pool: ConnectionPool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store(db, tmp_path, "2026-12-25", ["BSR"])
+    model, _ = answering(prediction=0.047, version=5)
+    now = [0.0]
+    monkeypatch.setattr(api, "monotonic", lambda: now[0])
+    with client_for(pool, model) as client:
+        assert client.get("/predictions/BSR").status_code == 200
+        with database_away(pool):
+            assert client.get("/predictions/BSR").status_code == 200
+        now[0] = api._RETRY_AFTER
+        first = client.get("/predictions/BSR")
+        second = client.get("/predictions/BSR")
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert logged(db) == [
+        ("BSR", SESSION, 0.047, 5),
+        ("BSR", SESSION, 0.047, 5),
+        ("BSR", SESSION, 0.047, 5),
+    ]
+
+
+def test_nothing_held_every_call_asks_the_pool(
+    db: psycopg.Connection[tuple[object, ...]],
+    pool: ConnectionPool,
+    tmp_path: Path,
+) -> None:
+    store(db, tmp_path, "2026-12-25", ["BSR"])
+    model, seen = answering()
+    app = api.create_app(pool, model, MODEL)
+    with database_away(pool) as asked, TestClient(app) as client:
+        first = client.get("/predictions/BSR")
+        second = client.get("/predictions/BSR")
+        third = client.get("/predictions/BSR")
+
+    assert first.status_code == 503
+    assert second.status_code == 503
+    assert third.status_code == 503
+    assert first.json()["detail"] == "the database does not answer"
+    # Startup load is one ask; then every prediction asks again
+    assert len(asked) == 4
+    assert seen == []
+    assert _without_database(app.state.metrics) == 0
