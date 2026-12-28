@@ -336,6 +336,16 @@ kubectl -n prod get pod                                                 # server
 
 Bản ở staging có địa chỉ `http://vn30-return-5d-staging.localhost`. Đổi version: [mục 3](#3-ra-model-mới). Quay về bản cũ: [mục 4](#4-model-mới-tệ-quay-về-bản-cũ).
 
+**Vì sao nó đoán con số đó?** Xem mỗi feature đã đẩy dự đoán lên hay xuống bao nhiêu:
+
+```sh
+export MLFLOW_TRACKING_URI=http://mlflow.localhost
+uv run stock-prediction explain --symbol BSR                            # phiên mới nhất trong data/features
+uv run stock-prediction explain --symbol BSR --session 2026-12-22
+```
+
+Cách đọc: [explain.md](explain.md).
+
 ## 11. Tra một mã trong online store
 
 Feature và dự đoán của mỗi phiên được chép từ R2 sang PostgreSQL. Vì sao cần cả hai nơi: [online-store.md](online-store.md).
@@ -1121,6 +1131,31 @@ kubectl delete namespace lab && cd ~ && rm -r /tmp/lab
    ```
 
    Log ghi `version 4 has not passed the gate`. KServe không biết gate là gì, nó chỉ thấy bước tải model thất bại. Pod mới chưa sẵn sàng thì pod cũ, version 3, vẫn ở lại trả lời.
+
+</details>
+
+**Bài 22. Khách hỏi "vì sao".** Đọc [explain.md](explain.md) trước. Bài này dùng phiên 25/12, có sẵn sau khi `dvc checkout`.
+
+```sh
+export MLFLOW_TRACKING_URI=http://mlflow.localhost
+uv run stock-prediction explain --symbol BSR --session 2026-12-25
+uv run stock-prediction explain --symbol TCX --session 2026-12-25
+uv run stock-prediction explain --symbol VNM --session 2026-12-25
+```
+
+1. TCX đứng thứ hai. Viết một câu cho khách, không dùng tên feature: vì sao nó đứng cao?
+2. Với VNM, dòng lớn nhất sau `average` là `month`. Nói "VNM hạng 6 nhờ đang là tháng 12" có đúng không?
+3. BSR và TCX cùng giảm khoảng 15% trong 5 phiên. Vì sao BSR vẫn được đoán cao hơn nhiều?
+4. Sếp đọc xong nói: "Vậy là BSR chắc chắn sẽ bật lại". Bạn trả lời thế nào?
+
+Đạt khi: trả lời được câu 2 và câu 4 kèm lý do.
+
+<details><summary>Đáp án</summary>
+
+1. "Vì mã này vừa giảm mạnh trong một tuần, và trong dữ liệu cũ, mã như vậy thường hồi lại một phần." Dòng `ret_5` cho nó +1,23%, trong khi trung bình 30 mã chỉ +0,08%.
+2. Không. `month` đẩy VNM +0,16%, và cũng đẩy trung bình 30 mã +0,16%. Mã nào cũng được cộng như nhau thì thứ hạng không đổi.
+3. Nhờ hai dòng `ret_60` và `close_to_ma_60`. BSR giảm 39,7% trong 60 phiên và được cộng +1,88%. TCX chỉ giảm 19,8% và bị trừ 0,11%. Model chỉ cộng khi mức giảm đủ sâu.
+4. Không chắc. Lệnh này nói model dựa vào đâu, không nói lý do đó đúng. Ở 90 mã khác, sau khi giảm sâu như vậy chỉ 60% số lần là tăng, tức cứ 10 lần thì 4 lần không tăng.
 
 </details>
 

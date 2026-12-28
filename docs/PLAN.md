@@ -429,6 +429,10 @@ Ghi chú: [notes/weekly-pipeline.md](notes/weekly-pipeline.md#bao-lâu-thì-mode
 
 Ghi chú: [notes/incidents.md](notes/incidents.md).
 
+**Thêm sau: giải thích một dự đoán, và thử làm model tốt hơn.** Lệnh `explain` tách một con số thành phần của từng feature. Thử 10 cách học khác từ giá thì không cách nào hơn rõ ràng, nên giữ nguyên model.
+
+Ghi chú: [notes/explain.md](notes/explain.md) và [notes/better-model.md](notes/better-model.md).
+
 **Xong khi:** bơm dữ liệu lệch vào thì có cảnh báo, và bạn tìm ra nguyên nhân của một sự cố chỉ từ triệu chứng.
 
 ### Phase 6: Hardening ← đang ở đây
@@ -531,3 +535,4 @@ Ghi chú: [notes/model-card.md](notes/model-card.md).
 - 2026-12-28: Phase 5, phần 6, sự cố 2, và hết Phase 5. Bản tin đọc bảng `predictions`, app hỏi API, và hai bên nói ngược nhau: có người đổi `champion` trong MLflow từ 8 sang 3 trước giờ pipeline chạy. Bạn tự tìm ra trong khoảng 20 phút, bằng cách chạy lại `predict` với từng version trên cùng dữ liệu. Giờ pipeline so `champion` với `prod.yaml` trước khi đoán. Thử trên cluster với hai version lệch nhau: nó dừng ở `predict`, bảng dự đoán không đổi dòng nào. Đổi image trong lúc gọi liên tục: 845/845 và 433/433 lượt được trả lời.
 - 2026-12-28: Phase 6, phần 1. Cả 8 version trên MLflow đã có model card.
 - 2026-12-28: Phase 6, phần 2. Cluster chỉ chạy image của project có chữ ký của CI. Thử trên cluster riêng: image chưa ký bị từ chối, kể cả khi đổi image của pod đang chạy. Kyverno chết thì pod của project không bật mới được, còn database và pod khác vẫn bình thường; nó bật lại sau 52 giây. Luật chỉ xét pod mới hoặc pod đổi image, vì Argo còn sửa nhãn của các pod cũ, chạy image từ trước khi có chữ ký. Chạy lại cả `daily` với hai thay đổi của hôm nay: 16/16 bước đạt, bảng dự đoán giữ nguyên.
+- 2026-12-28: lệnh `explain`. BSR đứng đầu vì đã giảm hơn 40% trong 60 phiên. Quy luật "giảm sâu thì bật lại" có thật ở 90 mã ngoài VN30, nhưng yếu hơn một nửa so với những gì model đã học. Thử 10 cách học khác từ giá: cách tốt nhất trên 2018–2021 (0,072 so với 0,055) chỉ bằng mức hiện tại trên 2022–2025 (0,042). DNSE có dữ liệu khối ngoại từng mã, nhưng chỉ từ 08/04/2026.
