@@ -487,7 +487,7 @@ def promote(args: argparse.Namespace) -> None:
 
 
 def predict(args: argparse.Namespace) -> None:
-    from stock_prediction.registry import champion, predict_with
+    from stock_prediction.registry import MissingFeaturesError, champion, predict_with
 
     version = champion()
     # Anybody who reaches MLflow can move the alias, without a review and without a trace
@@ -500,7 +500,11 @@ def predict(args: argparse.Namespace) -> None:
         raise SystemExit(1)
     latest = _latest(args)
     session = latest["date"].max()
-    predictions = predict_with(version, latest).sort_values("prediction", ascending=False)
+    try:
+        predictions = predict_with(version, latest).sort_values("prediction", ascending=False)
+    except MissingFeaturesError as error:
+        logger.error("%s", error)
+        raise SystemExit(1) from None
     write_atomically(predictions, args.output_dir / f"{session.date()}.parquet")
     logger.info(
         "predicted 5-session returns after %s:\n%s",
@@ -513,7 +517,7 @@ def predict(args: argparse.Namespace) -> None:
 
 def explain(args: argparse.Namespace) -> None:
     from stock_prediction.explain import contributions, report
-    from stock_prediction.registry import champion
+    from stock_prediction.registry import MissingFeaturesError, champion
 
     session = _latest(args, args.session)
     symbol = args.symbol.upper()
@@ -526,7 +530,11 @@ def explain(args: argparse.Namespace) -> None:
         )
         raise SystemExit(1)
     version = champion() if args.version is None else args.version
-    print(report(symbol, session, contributions(version, session), version, args.top))
+    try:
+        print(report(symbol, session, contributions(version, session), version, args.top))
+    except MissingFeaturesError as error:
+        logger.error("%s", error)
+        raise SystemExit(1) from None
 
 
 def fetch_model(args: argparse.Namespace) -> None:
@@ -582,7 +590,12 @@ def backfill(args: argparse.Namespace) -> None:
     One download and one table of features are enough for all of them, because the features of a
     session use nothing that came later. The model needs more care: see champion_at.
     """
-    from stock_prediction.registry import NoChampionError, champion_at, predict_with
+    from stock_prediction.registry import (
+        MissingFeaturesError,
+        NoChampionError,
+        champion_at,
+        predict_with,
+    )
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
     published = {
@@ -612,7 +625,11 @@ def backfill(args: argparse.Namespace) -> None:
             raise SystemExit(1) from None
         members = universe.members(session.date())
         rows = features[(features["date"] == session) & features["symbol"].isin(members)]
-        predictions = predict_with(version, rows).sort_values("prediction", ascending=False)
+        try:
+            predictions = predict_with(version, rows).sort_values("prediction", ascending=False)
+        except MissingFeaturesError as error:
+            logger.error("%s", error)
+            raise SystemExit(1) from None
         folder = args.output_dir / str(session.date())
         # What the daily pipeline keeps: all that the model could know, and what it said
         write_atomically(prices[prices["date"] <= session], folder / "prices.parquet")

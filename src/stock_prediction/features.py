@@ -16,6 +16,7 @@ from stock_prediction.data.calendar import on_session_grid
 
 # ret_60 compares T with the close 60 sessions earlier
 LOOKBACK = 61
+# What a new version learns from
 FEATURES: tuple[str, ...] = (
     "ret_1",
     "ret_5",
@@ -36,6 +37,11 @@ FEATURES: tuple[str, ...] = (
     "day_of_week",
     "month",
 )
+# Still computed, but new versions do not learn from them: a version in use was trained with them.
+# To drop a feature, move its name here. Delete it once no version needs it,
+# not even for a rollback.
+RETIRED: tuple[str, ...] = ()
+COMPUTED: tuple[str, ...] = (*FEATURES, *RETIRED)
 
 
 def features_schema() -> pa.DataFrameSchema:
@@ -48,7 +54,7 @@ def features_schema() -> pa.DataFrameSchema:
         "volume_ratio_20": pa.Check.ge(0),
     }
     features = {}
-    for name in FEATURES:
+    for name in COMPUTED:
         checks = [pa.Check(lambda s: np.isfinite(s), name="finite")]
         if name in bounds:
             checks.append(bounds[name])
@@ -98,5 +104,5 @@ def build_features(prices: pd.DataFrame) -> pd.DataFrame:
         features[f"excess_ret_{n}"] = features[f"ret_{n}"] - features[f"market_ret_{n}"]
     features["day_of_week"] = frame["date"].dt.day_of_week.astype("float64")
     features["month"] = frame["date"].dt.month.astype("float64")
-    features = features[["symbol", "date", *FEATURES]].dropna(ignore_index=True)
+    features = features[["symbol", "date", *COMPUTED]].dropna(ignore_index=True)
     return features_schema().validate(features, lazy=True)

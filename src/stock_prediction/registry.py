@@ -1,6 +1,6 @@
 """The model registry: numbered model versions, and an alias for the version in use."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from importlib.metadata import version as installed_version
 from pathlib import Path
@@ -45,6 +45,10 @@ class StagingNotPassedError(Exception):
 
 class NoReferenceError(Exception):
     """The run of this version has no copy of the data it learned from."""
+
+
+class MissingFeaturesError(Exception):
+    """The features do not have a column that this version needs."""
 
 
 def _requirements(*packages: str) -> list[str]:
@@ -236,9 +240,20 @@ def champion_at(moment: datetime) -> int:
     return max(promoted)[1]
 
 
+def columns_for(version: int, features: pd.DataFrame, names: Sequence[str]) -> pd.DataFrame:
+    """The columns this version needs, in its order."""
+    missing = [name for name in names if name not in features.columns]
+    if missing:
+        raise MissingFeaturesError(
+            f"version {version} needs {', '.join(missing)}, which the features do not have"
+        )
+    return features.loc[:, list(names)]
+
+
 def predict_with(version: int, features: pd.DataFrame) -> pd.DataFrame:
     """Predictions of a version, each with its number."""
     model = mlflow.pyfunc.load_model(f"models:/{MODEL_NAME}/{version}")
+    names = model.metadata.get_input_schema().input_names()
     return features[["date", "symbol"]].assign(
-        prediction=model.predict(features[list(FEATURES)]), model_version=version
+        prediction=model.predict(columns_for(version, features, names)), model_version=version
     )

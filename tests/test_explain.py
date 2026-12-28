@@ -41,6 +41,28 @@ def test_the_parts_add_up_to_the_prediction_of_the_model(data: pd.DataFrame, mod
 
 
 @pytest.mark.usefixtures("code_state")
+def test_an_extra_column_does_not_change_the_parts(data: pd.DataFrame) -> None:
+    version = register(data, "lightgbm")
+    session = data[data["date"] == data["date"].max()]
+
+    shares = explain.contributions(version, session)
+    extra = explain.contributions(version, session.assign(ret_3=0.1))
+
+    pd.testing.assert_frame_equal(extra, shares)
+
+
+@pytest.mark.usefixtures("code_state")
+def test_a_missing_column_raises_the_same_error(data: pd.DataFrame) -> None:
+    version = register(data, "lightgbm")
+    session = data[data["date"] == data["date"].max()].drop(columns="rsi_14")
+
+    with pytest.raises(registry.MissingFeaturesError) as error:
+        explain.contributions(version, session)
+
+    assert str(error.value) == f"version {version} needs rsi_14, which the features do not have"
+
+
+@pytest.mark.usefixtures("code_state")
 def test_parts_that_miss_the_prediction_are_refused(
     data: pd.DataFrame, monkeypatch: pytest.MonkeyPatch
 ) -> None:
