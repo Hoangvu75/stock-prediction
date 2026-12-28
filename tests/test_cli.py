@@ -1497,3 +1497,77 @@ def test_promote_of_the_champion_asks_the_server_nothing(
         .tags[registry.SINCE_TAG]
         == since
     )
+
+
+def test_seed_scores_and_compare_scores_write_and_print(
+    tmp_path: Path,
+    params_file: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    write_features_and_target(tmp_path)
+    scores = tmp_path / "scores.parquet"
+    argv = [
+        "prog",
+        "seed-scores",
+        "--features-dir",
+        str(tmp_path),
+        "--params",
+        str(params_file),
+        "--seeds",
+        "2",
+        "--output",
+        str(scores),
+    ]
+    monkeypatch.setattr("sys.argv", argv)
+
+    cli.main()
+
+    table = pd.read_parquet(scores)
+    assert list(table.columns) == ["seed", "symbol", "date", "prediction", "target"]
+    assert set(table["seed"]) == {0, 1}
+
+    capsys.readouterr()
+    monkeypatch.setattr("sys.argv", ["prog", "compare-scores", str(scores), str(scores)])
+    cli.main()
+    printed = capsys.readouterr().out
+    assert printed.startswith("## Is the model better?\n")
+    assert "**Exactly the same.**" in printed
+
+    out = tmp_path / "comment.md"
+    monkeypatch.setattr(
+        "sys.argv", ["prog", "compare-scores", str(scores), str(scores), "--output", str(out)]
+    )
+    cli.main()
+    assert capsys.readouterr().out == ""
+    assert out.read_text(encoding="utf-8") == printed
+
+
+def test_seed_scores_missing_features_exits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(
+        "sys.argv",
+        ["prog", "seed-scores", "--features-dir", str(tmp_path), "--output", str(tmp_path / "s")],
+    )
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    assert exit_info.value.code == 1
+    assert caplog.text
+
+
+def test_compare_scores_missing_file_exits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(
+        "sys.argv",
+        ["prog", "compare-scores", str(tmp_path / "old.parquet"), str(tmp_path / "new.parquet")],
+    )
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    assert exit_info.value.code == 1
+    assert caplog.text

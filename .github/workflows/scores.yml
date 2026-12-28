@@ -1,0 +1,118 @@
+# Trains main and the pull request with ten random seeds each, and says in a comment whether the
+# difference means anything
+name: Scores
+
+on:
+  pull_request:
+    paths:
+      - src/stock_prediction/features.py
+      - src/stock_prediction/target.py
+      - src/stock_prediction/models.py
+      - src/stock_prediction/evaluation.py
+      - src/stock_prediction/listings.py
+      - src/stock_prediction/universe.py
+      - src/stock_prediction/data/**
+      - params.yaml
+      - uv.lock
+      - config/**
+      - data/raw/*.dvc
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: scores-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  scores:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository
+      && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: new
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: old
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            new/uv.lock
+            old/uv.lock
+
+      - name: Install this pull request
+        working-directory: new
+        run: uv sync --locked
+      - name: Install main
+        working-directory: old
+        run: uv sync --locked
+
+      - name: Share one DVC cache
+        run: mkdir -p "$RUNNER_TEMP/dvc-cache"
+      - name: Point this pull request at the shared cache
+        working-directory: new
+        run: uv run --no-sync dvc cache dir --local "$RUNNER_TEMP/dvc-cache"
+      - name: Point main at the shared cache
+        working-directory: old
+        run: uv run --no-sync dvc cache dir --local "$RUNNER_TEMP/dvc-cache"
+
+      - name: Pull the prices of this pull request
+        working-directory: new
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+        run: |
+          uv run --no-sync dvc remote modify --local --quiet storage endpointurl "$R2_ENDPOINT"
+          uv run --no-sync dvc pull --quiet data/raw/prices_dnse.parquet.dvc
+
+      - name: Pull the prices of main
+        working-directory: old
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+        run: |
+          uv run --no-sync dvc remote modify --local --quiet storage endpointurl "$R2_ENDPOINT"
+          uv run --no-sync dvc pull --quiet data/raw/prices_dnse.parquet.dvc
+
+      - name: Score this pull request
+        working-directory: new
+        run: |
+          uv run --no-sync stock-prediction validate
+          uv run --no-sync stock-prediction features
+          uv run --no-sync stock-prediction seed-scores --output "$GITHUB_WORKSPACE/scores-new.parquet"
+
+      - name: Score main
+        working-directory: old
+        run: |
+          uv run --no-sync stock-prediction validate
+          uv run --no-sync stock-prediction features
+          uv run --no-sync stock-prediction seed-scores --output "$GITHUB_WORKSPACE/scores-old.parquet"
+
+      - name: Compare the scores
+        working-directory: new
+        run: |
+          uv run --no-sync stock-prediction compare-scores \
+            "$GITHUB_WORKSPACE/scores-old.parquet" \
+            "$GITHUB_WORKSPACE/scores-new.parquet" \
+            --output "$GITHUB_WORKSPACE/comment.md"
+          cat "$GITHUB_WORKSPACE/comment.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Comment on the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: >-
+          gh pr comment "$PR" --edit-last --create-if-none
+          --body-file "$GITHUB_WORKSPACE/comment.md"
