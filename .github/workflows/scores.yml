@@ -12,6 +12,8 @@ on:
       - src/stock_prediction/listings.py
       - src/stock_prediction/universe.py
       - src/stock_prediction/data/**
+      # Only stored for later: no feature reads it yet. Remove this line when one does
+      - '!src/stock_prediction/data/foreign.py'
       - params.yaml
       - uv.lock
       - config/**

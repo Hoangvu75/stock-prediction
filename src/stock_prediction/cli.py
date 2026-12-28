@@ -21,6 +21,8 @@ from stock_prediction.comparison import compare as compare_tables
 from stock_prediction.data.calendar import trading_sessions
 from stock_prediction.data.compare import compare_sources
 from stock_prediction.data.dnse_auth import DnseAuth, MissingCredentialsError
+from stock_prediction.data.foreign import InvalidForeignError
+from stock_prediction.data.foreign import save as save_foreign_sessions
 from stock_prediction.data.ingest import fetch_all, write_atomically
 from stock_prediction.data.sources import (
     VN_TZ,
@@ -644,6 +646,27 @@ def score_predictions(args: argparse.Namespace) -> None:
         score_store(args.features_dir, connection)
 
 
+def save_foreign(args: argparse.Namespace) -> None:
+    from stock_prediction.online import MaterializeError
+
+    symbols = Universe.load(args.universe).all_symbols()
+    prices = pd.read_parquet(_prices_path(args.raw_dir, "dnse"))
+    days = sorted({pd.Timestamp(day).date() for day in prices["date"]})
+    end = args.session or days[-1]
+    sessions = [day for day in days if args.since <= day <= end]
+    try:
+        auth = DnseAuth.load()
+    except MissingCredentialsError as error:
+        logger.error("%s", error)
+        raise SystemExit(1) from None
+    try:
+        with httpx.Client(timeout=30) as client:
+            save_foreign_sessions(args.to, symbols, sessions, client, auth, datetime.now(UTC))
+    except (InvalidForeignError, MaterializeError) as error:
+        logger.error("%s", error)
+        raise SystemExit(1) from None
+
+
 def save_answers(args: argparse.Namespace) -> None:
     import psycopg
 
@@ -921,6 +944,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
     command.add_argument("--features-dir", type=Path, default=Path("data/features"))
     command.set_defaults(run=score_predictions)
+
+    command = commands.add_parser(
+        "save-foreign", help="store what foreign investors bought and sold, one file per session"
+    )
+    command.add_argument("--to", required=True, help="s3:// or a folder")
+    command.add_argument("--since", type=date.fromisoformat, default=date(2026, 4, 8))
+    command.add_argument(
+        "--session", type=date.fromisoformat, help="default: the newest date in the DNSE prices"
+    )
+    command.add_argument("--raw-dir", type=Path, default=Path("data/raw"))
+    command.add_argument("--universe", type=Path, default=Path("config/universe.yaml"))
+    command.set_defaults(run=save_foreign)
 
     command = commands.add_parser(
         "save-answers", help="copy what the API answered from PostgreSQL to object storage"
