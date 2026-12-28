@@ -292,11 +292,24 @@ def _model_client(url: str, host: str | None) -> httpx.Client:
     )
 
 
-def _latest(args: argparse.Namespace) -> pd.DataFrame:
-    """Features of the last session, members of the index only."""
+def _latest(args: argparse.Namespace, day: date | None = None) -> pd.DataFrame:
+    """Features of a session, the last one by default, members of the index only."""
     features = pd.read_parquet(args.features_dir / "features.parquet")
-    session = features["date"].max()
-    members = Universe.load(args.universe).members(session.date())
+    dates = features["date"]
+    session = dates.max() if day is None else pd.Timestamp(day)
+    if day is not None and not (dates == session).any():
+        logger.error(
+            "no features for %s; the features file has the sessions from %s to %s",
+            day,
+            dates.min().date(),
+            dates.max().date(),
+        )
+        raise SystemExit(1)
+    try:
+        members = Universe.load(args.universe).members(session.date())
+    except ValueError as error:
+        logger.error("%s", error)
+        raise SystemExit(1) from None
     on_day = (features["date"] == session) & features["symbol"].isin(members)
     latest: pd.DataFrame = features[on_day]
     return latest
@@ -447,6 +460,24 @@ def predict(args: argparse.Namespace) -> None:
             index=False, formatters={"prediction": "{:+.2%}".format}
         ),
     )
+
+
+def explain(args: argparse.Namespace) -> None:
+    from stock_prediction.explain import contributions, report
+    from stock_prediction.registry import champion
+
+    session = _latest(args, args.session)
+    symbol = args.symbol.upper()
+    if symbol not in set(session["symbol"]):
+        logger.error(
+            "%s is not a member of the index on %s; the members are %s",
+            symbol,
+            session["date"].max().date(),
+            ", ".join(sorted(session["symbol"])),
+        )
+        raise SystemExit(1)
+    version = champion() if args.version is None else args.version
+    print(report(symbol, session, contributions(version, session), version, args.top))
 
 
 def fetch_model(args: argparse.Namespace) -> None:
@@ -757,6 +788,15 @@ def build_parser() -> argparse.ArgumentParser:
         "--approved-version", type=int, help="fail if the champion is another version than this one"
     )
     command.set_defaults(run=predict)
+
+    command = commands.add_parser("explain", help="say how much each feature moved a prediction")
+    command.add_argument("--symbol", required=True)
+    command.add_argument("--session", type=date.fromisoformat, help="default: the last one")
+    command.add_argument("--version", type=int, help="default: the champion")
+    command.add_argument("--top", type=int, default=6, help="features with a line of their own")
+    command.add_argument("--features-dir", type=Path, default=Path("data/features"))
+    command.add_argument("--universe", type=Path, default=Path("config/universe.yaml"))
+    command.set_defaults(run=explain)
 
     command = commands.add_parser("fetch-model", help="download a gated model version")
     command.add_argument("uri", help="mlflow://name/version")
