@@ -427,9 +427,18 @@ def promote(args: argparse.Namespace) -> None:
 def predict(args: argparse.Namespace) -> None:
     from stock_prediction.registry import champion, predict_with
 
+    version = champion()
+    # Anybody who reaches MLflow can move the alias, without a review and without a trace
+    if args.approved_version not in (None, version):
+        logger.error(
+            "predicted nothing: the champion is version %d, but the approved version is %d",
+            version,
+            args.approved_version,
+        )
+        raise SystemExit(1)
     latest = _latest(args)
     session = latest["date"].max()
-    predictions = predict_with(champion(), latest).sort_values("prediction", ascending=False)
+    predictions = predict_with(version, latest).sort_values("prediction", ascending=False)
     write_atomically(predictions, args.output_dir / f"{session.date()}.parquet")
     logger.info(
         "predicted 5-session returns after %s:\n%s",
@@ -744,6 +753,9 @@ def build_parser() -> argparse.ArgumentParser:
     command.add_argument("--features-dir", type=Path, default=Path("data/features"))
     command.add_argument("--universe", type=Path, default=Path("config/universe.yaml"))
     command.add_argument("--output-dir", type=Path, default=Path("data/predictions"))
+    command.add_argument(
+        "--approved-version", type=int, help="fail if the champion is another version than this one"
+    )
     command.set_defaults(run=predict)
 
     command = commands.add_parser("fetch-model", help="download a gated model version")
