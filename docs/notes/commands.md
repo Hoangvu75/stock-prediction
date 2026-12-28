@@ -16,7 +16,7 @@ MLflow chạy trên cluster, nên máy phải bật cluster và đặt biến `M
 | [Thử trước trên 10% lượt gọi](#thử-trước-trên-một-phần-lượt-gọi) | thêm `canary` vào `prod.yaml` → <http://grafana.localhost/d/canary> |
 | [4. Model mới tệ](#4-model-mới-tệ-quay-về-bản-cũ) | revert pull request của `prod.yaml` |
 | [5. Pipeline báo lỗi](#5-pipeline-báo-lỗi) | đọc lỗi → `git restore` → `dvc checkout` |
-| [6. Thử một ý tưởng](#6-thử-một-ý-tưởng) | nhánh mới → sửa → `dvc repro` → `dvc metrics diff` |
+| [6. Thử một ý tưởng](#6-thử-một-ý-tưởng) | nhánh mới → sửa → `dvc repro` → `compare-scores` |
 | [7. Model này là gì, từ đâu ra?](#7-model-này-là-gì-từ-đâu-ra) | MLflow → **Description**; commit → `git switch --detach` → `dvc pull` |
 | [8. Pipeline hằng ngày](#8-pipeline-hằng-ngày) | `argo list` → `argo get` → `argo logs` → `argo submit` |
 | [9. Duyệt model mới mỗi tuần](#9-duyệt-model-mới-mỗi-tuần) | đọc [pull request](https://github.com/Hoangvu75/stock-prediction-gitops/pulls) của pipeline → merge hoặc đóng |
@@ -187,6 +187,17 @@ uv run dvc metrics diff                           # điểm tốt lên hay xấu
 ```
 
 Muốn dò lại tham số của model thì thay bước sửa bằng `uv run stock-prediction tune` (khoảng nửa phút, xem [optuna.md](optuna.md)). Lệnh ghi bộ tốt nhất vào `params.yaml`. Chỉ cần làm khi thêm feature hoặc model xuống phong độ, không phải mỗi ngày.
+
+`dvc metrics diff` chỉ train một lần, nên chênh vài phần nghìn có thể chỉ là may rủi. Ví dụ đổi `num_leaves` từ 5 xuống 3: lệnh này báo `rank_ic` tăng 0,0005, còn trung bình 10 lần train lại giảm 0,0012. Muốn chắc hơn thì so 10 lần train với 10 lần train, mỗi bên khoảng 10 giây:
+
+```sh
+uv run stock-prediction seed-scores --output /tmp/cu.parquet     # trước khi sửa
+# sửa, rồi uv run dvc repro
+uv run stock-prediction seed-scores --output /tmp/moi.parquet    # sau khi sửa
+uv run stock-prediction compare-scores /tmp/cu.parquet /tmp/moi.parquet
+```
+
+Khi mở pull request, CI cũng tự so như vậy và ghi thành bình luận. Cách đọc: [is-it-better.md](is-it-better.md#bảng-điểm-trong-pull-request).
 
 Chưa có ý tưởng nào thì làm [bài 4](#tự-thực-hành) để tập.
 
