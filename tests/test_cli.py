@@ -7,7 +7,6 @@ from pathlib import Path
 
 import httpx
 import mlflow
-import numpy as np
 import pandas as pd
 import pytest
 import yaml
@@ -21,7 +20,17 @@ from stock_prediction.data.sources import PriceSource
 from stock_prediction.evaluation import HOLDOUT_START
 from stock_prediction.features import FEATURES
 from stock_prediction.proposal import ProposalError
-from tests.conftest import CARD, Rewrite, pass_gate, register_lightgbm, served
+from tests.conftest import (
+    CARD,
+    SIGNAL,
+    Rewrite,
+    noise,
+    pass_gate,
+    random_features,
+    register_lightgbm,
+    served,
+    with_another_signal,
+)
 
 UNIVERSE = """\
 index: TEST
@@ -377,13 +386,10 @@ def test_features_writes_features_and_target(
 
 
 def write_features_and_target(folder: Path, start: str = "2024-07-01", signal: float = 0.0) -> None:
-    rng = np.random.default_rng(0)
     days = pd.bdate_range(start, "2026-03-31")
-    index = pd.MultiIndex.from_product([["AAA", "BBB", "CCC"], days], names=["symbol", "date"])
-    values = rng.normal(0, 1, (len(index), len(FEATURES)))
-    features = pd.DataFrame(values, index=index, columns=list(FEATURES)).reset_index()
-    noise = rng.normal(0, 0.03, len(features))
-    target = features[["symbol", "date"]].assign(target=signal * features["ret_5"] + noise)
+    features = random_features(["AAA", "BBB", "CCC"], days)
+    returns = signal * features[SIGNAL] + noise(len(features))
+    target = features[["symbol", "date"]].assign(target=returns)
     features.to_parquet(folder / "features.parquet")
     # as from build_target: the last sessions have no target yet
     target[target["date"] < days[-5]].to_parquet(folder / "target.parquet")
@@ -550,7 +556,7 @@ def test_train_gate_promote_predict_and_explain(
     ccc = float(predictions.loc[predictions["symbol"] == "CCC", "prediction"].iloc[0])
     rank = int((predictions["prediction"] > ccc).sum()) + 1
     assert printed.startswith(f"CCC on 2026-03-31, version 1: {ccc:+.2%}, rank {rank} of 2\n")
-    assert "15 other features" in printed
+    assert f"\n{len(FEATURES) - 3} other features " in printed
     assert len(printed.splitlines()) == 9
     # BBB left the index on 2026-03-02
     run(*explain, "--symbol", "BBB", "--session", "2026-02-27", "--version", "1")
@@ -944,7 +950,7 @@ def test_predict_with_a_missing_feature_exits(
     version = register_lightgbm(data)
     registry.promote(version, skip_gate=True)
     latest = data.loc[data["date"] == data["date"].max(), ["symbol", "date", *FEATURES]]
-    latest.drop(columns="day_of_week").to_parquet(tmp_path / "features.parquet")
+    latest.drop(columns=FEATURES[1]).to_parquet(tmp_path / "features.parquet")
     (tmp_path / "universe.yaml").write_text(UNIVERSE, encoding="utf-8")
     out = tmp_path / "out"
 
@@ -962,7 +968,7 @@ def test_predict_with_a_missing_feature_exits(
 
     assert exit_info.value.code == 1
     errors = [record.getMessage() for record in caplog.records if record.levelname == "ERROR"]
-    assert errors == [f"version {version} needs day_of_week, which the features do not have"]
+    assert errors == [f"version {version} needs {FEATURES[1]}, which the features do not have"]
     assert not out.exists()
 
 
@@ -1046,12 +1052,9 @@ def test_smoke_test_writes_the_staging_verdict(
     version, source, model = ready
     argv = ["smoke-test", "--version", str(version), "--source", source, "--model-url", "http://m"]
     if fault == "differ":
-
-        def alter(row: dict[str, object]) -> dict[str, object]:
-            return dict(row, ret_5=float(row["ret_5"]) + 1.0)  # type: ignore[arg-type]
-
         wrapped = httpx.Client(
-            transport=Rewrite(model._transport, rewrite=alter), base_url=str(model.base_url)
+            transport=Rewrite(model._transport, rewrite=with_another_signal),
+            base_url=str(model.base_url),
         )
         monkeypatch.setattr(cli, "_model_client", lambda url, host: wrapped)
     elif fault == "timeout":

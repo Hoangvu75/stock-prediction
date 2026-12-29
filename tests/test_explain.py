@@ -8,7 +8,7 @@ from sklearn.linear_model import Ridge
 from stock_prediction import explain, registry
 from stock_prediction.features import FEATURES
 from stock_prediction.models import LinearModel
-from tests.conftest import register_lightgbm
+from tests.conftest import UNKNOWN, register_lightgbm
 
 
 def register(data: pd.DataFrame, model: str) -> int:
@@ -21,7 +21,8 @@ def register(data: pd.DataFrame, model: str) -> int:
 @pytest.mark.usefixtures("code_state")
 def test_the_parts_add_up_to_the_prediction_of_the_model(data: pd.DataFrame, model: str) -> None:
     # The same for every row, so the model cannot use it
-    data = data.assign(month=6)
+    constant = FEATURES[1]
+    data = data.assign(**{constant: 6})
     version = register(data, model)
     session = data[data["date"] == data["date"].max()]
     # in another order than the model learned them
@@ -35,7 +36,7 @@ def test_the_parts_add_up_to_the_prediction_of_the_model(data: pd.DataFrame, mod
     np.testing.assert_allclose(shares["prediction"], own, rtol=0, atol=1e-12)
     parts = shares.drop(columns="prediction").sum(axis=1)
     np.testing.assert_allclose(parts, shares["prediction"], rtol=0, atol=1e-9)
-    assert (shares["month"] == 0).all()
+    assert (shares[constant] == 0).all()
     assert (shares["average"] == shares["average"].iloc[0]).all()
     assert shares.loc[:, list(FEATURES)].abs().to_numpy().max() > 0
 
@@ -46,7 +47,7 @@ def test_an_extra_column_does_not_change_the_parts(data: pd.DataFrame) -> None:
     session = data[data["date"] == data["date"].max()]
 
     shares = explain.contributions(version, session)
-    extra = explain.contributions(version, session.assign(ret_3=0.1))
+    extra = explain.contributions(version, session.assign(**{UNKNOWN: 0.1}))
 
     pd.testing.assert_frame_equal(extra, shares)
 
@@ -54,12 +55,14 @@ def test_an_extra_column_does_not_change_the_parts(data: pd.DataFrame) -> None:
 @pytest.mark.usefixtures("code_state")
 def test_a_missing_column_raises_the_same_error(data: pd.DataFrame) -> None:
     version = register(data, "lightgbm")
-    session = data[data["date"] == data["date"].max()].drop(columns="rsi_14")
+    session = data[data["date"] == data["date"].max()].drop(columns=FEATURES[1])
 
     with pytest.raises(registry.MissingFeaturesError) as error:
         explain.contributions(version, session)
 
-    assert str(error.value) == f"version {version} needs rsi_14, which the features do not have"
+    assert str(error.value) == (
+        f"version {version} needs {FEATURES[1]}, which the features do not have"
+    )
 
 
 @pytest.mark.usefixtures("code_state")

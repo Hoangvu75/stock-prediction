@@ -19,6 +19,7 @@ from stock_prediction.evaluation import (
 from stock_prediction.features import FEATURES
 from stock_prediction.models import load_models
 from stock_prediction.target import HORIZON
+from tests.conftest import SIGNAL, noise, random_features
 
 SESSIONS = pd.bdate_range("2016-01-04", "2026-06-30")
 SYMBOLS = ["AAA", "BBB", "CCC", "DDD"]
@@ -27,12 +28,9 @@ TUNING_NAMES = [f"{year}H{half}" for year in range(2018, 2022) for half in (1, 2
 
 
 def synthetic_data() -> pd.DataFrame:
-    """Random features on every session, and a target with a weak signal in ret_5."""
-    rng = np.random.default_rng(0)
-    index = pd.MultiIndex.from_product([SYMBOLS, SESSIONS], names=["symbol", "date"])
-    values = rng.normal(0, 1, (len(index), len(FEATURES)))
-    data = pd.DataFrame(values, index=index, columns=list(FEATURES)).reset_index()
-    data["target"] = 0.01 * data["ret_5"] + rng.normal(0, 0.03, len(data))
+    """Random features on every session, and a target with a weak signal in one of them."""
+    data = random_features(SYMBOLS, SESSIONS)
+    data["target"] = 0.01 * data[SIGNAL] + noise(len(data))
     return data
 
 

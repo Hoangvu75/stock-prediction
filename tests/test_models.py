@@ -14,13 +14,16 @@ from stock_prediction.models import (
     ZeroReturn,
     load_models,
 )
+from tests.conftest import SIGNAL, column_rng
 
 
 def random_features(symbols: list[str], seed: int) -> pd.DataFrame:
-    rng = np.random.default_rng(seed)
+    """Random features, each on a scale of its own that is the same for every seed."""
     n = len(symbols)
-    values = rng.normal(0, 1, (n, len(FEATURES))) * rng.uniform(0.01, 100, len(FEATURES))
-    frame = pd.DataFrame(values, columns=list(FEATURES))
+    scale = {name: column_rng(f"scale of {name}").uniform(0.01, 100) for name in FEATURES}
+    frame = pd.DataFrame(
+        {name: column_rng(name, seed).normal(0, scale[name], n) for name in FEATURES}
+    )
     days = pd.bdate_range("2020-01-01", periods=n)
     return pd.concat([pd.DataFrame({"symbol": symbols, "date": days}), frame], axis=1)
 
@@ -43,7 +46,7 @@ def test_historical_mean_per_symbol_and_overall_for_unknown_symbols() -> None:
 
 
 def test_linear_model_learns_a_planted_signal() -> None:
-    weights = np.random.default_rng(2).normal(0, 1, len(FEATURES))
+    weights = np.array([column_rng(f"weight of {name}").normal() for name in FEATURES])
     train = random_features(["AAA", "BBB"] * 500, seed=3)
     test = random_features(["CCC"] * 200, seed=4)
     model = LinearModel()
@@ -83,7 +86,7 @@ def test_lightgbm_learns_a_relation_that_ridge_cannot() -> None:
     train = random_features(["AAA", "BBB"] * 1000, seed=8)
     test = random_features(["CCC"] * 500, seed=9)
     for frame in (train, test):
-        frame["target"] = frame["ret_5"].abs()
+        frame["target"] = frame[SIGNAL].abs()
 
     assert rank_ic(LightGbmModel(n_estimators=50), train, test) > 0.9
     assert abs(rank_ic(LinearModel(), train, test)) < 0.2
@@ -124,5 +127,5 @@ def test_every_model_accepts_the_committed_hyperparameters() -> None:
 
     for make_model in load_models(Path(__file__).parents[1] / "params.yaml").values():
         model = make_model()
-        model.fit(train, train["ret_5"])
+        model.fit(train, train[SIGNAL])
         assert np.isfinite(model.predict(train)).all()

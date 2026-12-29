@@ -3,16 +3,16 @@ from collections.abc import Callable
 from pathlib import Path
 
 import mlflow
-import numpy as np
 import pandas as pd
 import pytest
 from mlflow.models import infer_signature
 
 from stock_prediction import registry
-from stock_prediction.evaluation import HOLDOUT_START
+from stock_prediction.evaluation import HOLDOUT_START, score, walk_forward
 from stock_prediction.features import FEATURES
 from stock_prediction.gate import Check, run_gate
-from stock_prediction.models import LinearModel
+from stock_prediction.models import HistoricalMean, LinearModel, Model
+from tests.conftest import SIGNAL, noise, random_features
 
 # Starts half a year before the first fold, so that the baselines have something to learn from
 DAYS = pd.bdate_range("2024-07-01", "2026-02-27")
@@ -30,11 +30,8 @@ COMMIT = "mlflow.source.git.commit"
 
 @pytest.fixture
 def data() -> pd.DataFrame:
-    rng = np.random.default_rng(0)
-    index = pd.MultiIndex.from_product([list("ABCDE"), DAYS], names=["symbol", "date"])
-    values = rng.normal(0, 1, (len(index), len(FEATURES)))
-    frame = pd.DataFrame(values, index=index, columns=list(FEATURES)).reset_index()
-    frame["target"] = 0.01 * frame["ret_5"] + rng.normal(0, 0.03, len(frame))
+    frame = random_features(list("ABCDE"), DAYS)
+    frame["target"] = 0.01 * frame[SIGNAL] + noise(len(frame))
     return frame
 
 
@@ -54,6 +51,12 @@ def gate(version: int, data: pd.DataFrame) -> dict[str, Check]:
     checks = run_gate(version, data.drop(columns="target"), data)
     assert [check.name for check in checks] == CHECKS
     return {check.name: check for check in checks}
+
+
+def rank_ic(data: pd.DataFrame, make_model: Callable[[], Model]) -> str:
+    """The walk-forward score as the gate prints it, computed here instead of read from a run."""
+    predictions = walk_forward(data, {"model": make_model})
+    return f"{score(predictions, ['model'])['rank_ic'].item():.4f}"
 
 
 def failed(checks: dict[str, Check]) -> list[str]:
@@ -84,32 +87,33 @@ def test_a_healthy_version_passes_with_and_without_a_champion(data: pd.DataFrame
     checks = gate(register(data), data)
 
     assert failed(checks) == []
-    assert checks["keeps up with champion"].detail.endswith("version 1 has 0.2188")
+    expected = f"version 1 has {rank_ic(data, LinearModel)}"
+    assert checks["keeps up with champion"].detail.endswith(expected)
     assert registry.promote(2) == 1
 
 
 def symbol_drift(data: pd.DataFrame) -> pd.DataFrame:
     """The symbol says more about the return than the features do, which only the baseline uses."""
     drift = data["symbol"].map({"A": 0.01, "B": 0.005, "C": 0.0, "D": -0.005, "E": -0.01})
-    noise = data["target"] - 0.01 * data["ret_5"]
-    return data.assign(target=drift + 0.002 * data["ret_5"] + noise)
+    return data.assign(target=drift + 0.002 * data[SIGNAL] + noise(len(data)))
 
 
 def wrong_after_test_period(data: pd.DataFrame) -> pd.DataFrame:
     """Same walk-forward score, but the registered model learns the opposite from newer rows."""
     changed = data.copy()
     newest = changed["date"] >= HOLDOUT_START
-    changed.loc[newest, "target"] = -0.2 * changed.loc[newest, "ret_5"]
+    changed.loc[newest, "target"] = -0.2 * changed.loc[newest, SIGNAL]
     return changed
 
 
+# {baseline} and {champion} stand for scores that the test computes
 CASES: list[tuple[str, Callable[[pd.DataFrame], pd.DataFrame], str, bool]] = [
     # with a champion its much better score would fail the version too
-    ("beats baseline", symbol_drift, "baseline 0.2336", False),
+    ("beats baseline", symbol_drift, "baseline {baseline}", False),
     (
         "keeps up with champion",
-        lambda data: data.assign(target=data["target"] - 0.005 * data["ret_5"]),
-        "version 1 has 0.2188",
+        lambda data: data.assign(target=data["target"] - 0.003 * data[SIGNAL]),
+        "version 1 has {champion}",
         True,
     ),
     (
@@ -124,7 +128,7 @@ CASES: list[tuple[str, Callable[[pd.DataFrame], pd.DataFrame], str, bool]] = [
         "until 2026-02-27",
         True,
     ),
-    ("remembers", wrong_after_test_period, "on sessions it has learned, needs 0.2188", True),
+    ("remembers", wrong_after_test_period, "it has learned, needs {champion}", True),
     (
         "possible predictions",
         lambda data: data.assign(target=100 * data["target"]),
@@ -150,7 +154,10 @@ def test_one_cause_fails_one_check(
     checks = gate(register(changed), changed)
 
     assert failed(checks) == [check]
-    assert detail in checks[check].detail
+    expected = detail.format(
+        baseline=rank_ic(changed, HistoricalMean), champion=rank_ic(data, LinearModel)
+    )
+    assert expected in checks[check].detail
     assert verdict(2) == ("failed", check)
     with pytest.raises(registry.GateNotPassedError, match="stock-prediction gate --version 2"):
         registry.promote(2)

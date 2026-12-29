@@ -7,7 +7,7 @@ import pytest
 
 from stock_prediction.comparison import COLUMNS, comment, compare, seed_scores
 from stock_prediction.evaluation import score
-from stock_prediction.features import FEATURES
+from tests.conftest import SIGNAL, noise, random_features
 
 PARAMS = {
     "n_estimators": 8,
@@ -22,11 +22,8 @@ HAND_SYMBOLS = ["AAA", "BBB", "CCC", "DDD"]
 
 
 def training_data() -> pd.DataFrame:
-    rng = np.random.default_rng(0)
-    index = pd.MultiIndex.from_product([SYMBOLS, SESSIONS], names=["symbol", "date"])
-    values = rng.normal(0, 1, (len(index), len(FEATURES)))
-    data = pd.DataFrame(values, index=index, columns=list(FEATURES)).reset_index()
-    data["target"] = 0.02 * data["ret_5"] + rng.normal(0, 0.03, len(data))
+    data = random_features(SYMBOLS, SESSIONS)
+    data["target"] = 0.02 * data[SIGNAL] + noise(len(data))
     return data
 
 

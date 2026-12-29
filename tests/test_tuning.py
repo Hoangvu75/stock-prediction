@@ -12,6 +12,7 @@ from stock_prediction import tuning
 from stock_prediction.evaluation import FIRST_TEST
 from stock_prediction.features import FEATURES
 from stock_prediction.target import HORIZON
+from tests.conftest import SIGNAL, noise, random_features
 
 # Four tuning folds, 2020H1 to 2021H2, and the first months of the test period
 DAYS = pd.bdate_range("2019-07-01", "2022-06-30")
@@ -24,16 +25,12 @@ def empty_mlflow_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def data() -> pd.DataFrame:
-    rng = np.random.default_rng(0)
-    symbols = ["AAA", "BBB", "CCC", "DDD"]
-    index = pd.MultiIndex.from_product([symbols, DAYS], names=["symbol", "date"])
-    values = rng.normal(0, 1, (len(index), len(FEATURES)))
-    frame = pd.DataFrame(values, index=index, columns=list(FEATURES)).reset_index()
-    frame["target"] = 0.02 * frame["ret_5"] + rng.normal(0, 0.03, len(frame))
+    frame = random_features(["AAA", "BBB", "CCC", "DDD"], DAYS)
+    frame["target"] = 0.02 * frame[SIGNAL] + noise(len(frame))
     return frame
 
 
-class FollowsRet5:
+class FollowsSignal:
     """Predicts the target well with a positive sign and badly with a negative one."""
 
     def __init__(self, sign: float) -> None:
@@ -43,7 +40,7 @@ class FollowsRet5:
         pass
 
     def predict(self, features: pd.DataFrame) -> npt.NDArray[np.float64]:
-        return np.asarray(self.params["sign"] * features["ret_5"], dtype="float64")
+        return np.asarray(self.params["sign"] * features[SIGNAL], dtype="float64")
 
 
 def logged_runs() -> tuple[Run, list[Run]]:
@@ -92,7 +89,7 @@ def test_the_best_trial_wins_and_every_trial_is_recorded(
     monkeypatch.setitem(
         tuning.SPACES,
         "stub",
-        lambda trial: FollowsRet5(
+        lambda trial: FollowsSignal(
             trial.suggest_float("sign", -1.0, -0.5)
             if trial.number == 10
             else trial.suggest_float("sign", 0.5, 1.0)
