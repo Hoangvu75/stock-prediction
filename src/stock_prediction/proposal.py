@@ -237,10 +237,14 @@ def changed_files(
     return sorted(names)
 
 
-def sign_in(
-    app_id: str, private_key: str, transport: httpx.BaseTransport | None = None
-) -> httpx.Client:
-    """A GitHub client that acts as the App installed on the GitOps repository."""
+def _installation_token(
+    repository: str,
+    permissions: dict[str, str],
+    app_id: str,
+    private_key: str,
+    transport: httpx.BaseTransport | None,
+) -> str:
+    """A token of one hour for this repository only, with exactly these permissions."""
     now = int(time.time())
     try:
         assertion = jwt.encode(
@@ -253,20 +257,31 @@ def sign_in(
     with httpx.Client(
         base_url="https://api.github.com", timeout=30, headers=headers, transport=transport
     ) as app:
-        installation_id = _call(app, "GET", f"{REPO}/installation")["id"]
-        grant = {
-            "repositories": ["stock-prediction-gitops"],
-            "permissions": {"contents": "write", "pull_requests": "write"},
-        }
+        installation_id = _call(app, "GET", f"/repos/{repository}/installation")["id"]
+        grant = {"repositories": [repository.split("/")[1]], "permissions": permissions}
         granted = _call(
             app, "POST", f"/app/installations/{installation_id}/access_tokens", json=grant
         )
+    return str(granted["token"])
+
+
+def sign_in(
+    app_id: str, private_key: str, transport: httpx.BaseTransport | None = None
+) -> httpx.Client:
+    """A GitHub client that acts as the App installed on the GitOps repository."""
+    permissions = {"contents": "write", "pull_requests": "write"}
+    token = _installation_token(GITOPS, permissions, app_id, private_key, transport)
     return httpx.Client(
         base_url="https://api.github.com",
         timeout=30,
-        headers={**HEADERS, "Authorization": f"Bearer {granted['token']}"},
+        headers={**HEADERS, "Authorization": f"Bearer {token}"},
         transport=transport,
     )
+
+
+def push_token(app_id: str, private_key: str, transport: httpx.BaseTransport | None = None) -> str:
+    """A token that may push to the training repository, and nothing else."""
+    return _installation_token(CODE, {"contents": "write"}, app_id, private_key, transport)
 
 
 def _file(github: httpx.Client, path: str, ref: str) -> str:
