@@ -1,6 +1,6 @@
 # Stock Prediction MLOps: kế hoạch
 
-Cập nhật: 2026-12-29. Trạng thái: **xong Phase 6, đang làm Phase 7**. Xem [bảng tiến độ](#đang-ở-đâu).
+Cập nhật: 2026-12-29. Trạng thái: **xong Phase 7, còn Phase 8**. Xem [bảng tiến độ](#đang-ở-đâu).
 
 ## 1. Mục tiêu
 
@@ -168,8 +168,8 @@ Mỗi phase chỉ xong khi đạt hết điều kiện ở mục "Xong khi".
 | 4. Serving | API trả dự đoán, đổi model bằng pull request | ✅ 2026-12-27 |
 | 5. Giám sát và train lại | Biết khi nào model xuống phong độ | ✅ 2026-12-28 |
 | 6. Hardening | Image có chữ ký, quyền tối thiểu, chịu được hỏng hóc | ✅ 2026-12-29 |
-| **7. Feast (mở rộng)** | **Hiểu feature store, và biết có đáng dùng không** | **Đang làm** |
-| 8. RAG (mở rộng) | Giải thích biến động bằng tin tức | |
+| 7. Feast (mở rộng) | Hiểu feature store, và biết có đáng dùng không | ✅ 2026-12-29 |
+| **8. RAG (mở rộng)** | **Giải thích biến động bằng tin tức** | **Tiếp theo** |
 
 Đến phase nào thì phase đó được chia thành từng phần nhỏ, mỗi phần một pull request.
 
@@ -459,15 +459,17 @@ Ghi chú: [notes/failures.md](notes/failures.md).
 
 **Đến đây đã là một project hoàn chỉnh để đưa vào portfolio. Phase 7 và 8 là mở rộng.**
 
-### Phase 7: Feast ← đang ở đây
+### Phase 7: Feast ✅
 
 - Cho 18 feature chạy qua Feast trên máy, bên cạnh bản tự làm, rồi so hai bên. Cluster không đổi.
 - Học ba ý: ghép đúng thời điểm, giá trị cũ dùng được bao lâu, và mỗi model một danh sách feature.
 - **Xong khi:** kết quả giống hệt bản tự làm, và viết được một đoạn nhận xét có đáng dùng không.
 
+**Kết luận:** không chuyển sang Feast. Con số giống hệt, mà project chỉ có một nguồn dữ liệu và một model.
+
 Ghi chú: [notes/feast.md](notes/feast.md).
 
-### Phase 8: RAG và LLMOps
+### Phase 8: RAG và LLMOps ← tiếp theo
 
 - Thu thập tin tức/báo cáo tài chính, lưu vector bằng pgvector.
 - API trả lời "vì sao mã X biến động", có trích nguồn. LLM giải thích, không dự đoán giá.
@@ -547,3 +549,4 @@ Ghi chú: [notes/feast.md](notes/feast.md).
 - 2026-12-28: bài học về so sánh hai model. Chỉ đổi seed, `rank_ic` trên 4 năm tự nhảy từ 0,038 đến 0,048, nên chênh 0,002 không nói lên điều gì. Tiếp theo: pull request đổi model tự có bảng điểm, và `daily` cất dữ liệu khối ngoại mỗi tối.
 - 2026-12-29: xong Phase 6. Pipeline hằng tuần chạy thật với token một giờ: đẩy tag `data-20261229-4e8ee6c`, train version 9 và mở pull request. Khóa SSH cũ đã xóa. `daily` có thêm bước cất dữ liệu khối ngoại, 183 phiên từ 08/04/2026. Đổi bản trên cluster: 1791/1791 lượt gọi được trả lời, số dự đoán không đổi.
 - 2026-12-29: mỗi version tự nói nó cần feature nào, nên thêm hay bỏ một feature không còn làm hỏng version đang chạy. Pull request đổi model có bảng điểm từ 10 seed. Bắt đầu Phase 7: Feast cho ra đúng những con số của bản tự làm, 75.593 dòng, chênh lệch lớn nhất là 0.
+- 2026-12-29: xong Phase 7. Quyết định giữ feature store tự làm, không chuyển sang Feast. Version 9 lên production, học dữ liệu đến 22/12.

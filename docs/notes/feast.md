@@ -46,7 +46,7 @@ Ví dụ thật: ACB đổi sàn, nghỉ giao dịch từ 02/12 đến 08/12/202
 - Bản tự làm để **trống** feature của ACB, vì chưa đủ 60 phiên liền nhau để tính.
 - Feast với TTL 14 ngày lấy feature của **01/12** điền vào 09/12. Bảng nhìn đầy đủ, nhưng con số là của tuần trước.
 
-Trên toàn bộ dữ liệu có 31 dòng như vậy. Đổi TTL xuống 1 ngày thì còn 0. TTL nên ngắn đúng bằng nhịp có dữ liệu mới.
+Trên toàn bộ dữ liệu có 31 dòng như vậy. Đổi TTL xuống 1 ngày thì còn 0. TTL nên bằng nhịp có số mới, cộng một khoảng trễ chấp nhận được: giá là 1 ngày, báo cáo quý là khoảng 120 ngày.
 
 ## Hai chỗ dễ hỏng ở online store
 
@@ -73,5 +73,16 @@ Mỗi model khai danh sách feature của riêng nó. `model_v8` cần 18, `mode
 Cái giá phải trả: thêm một hệ thống phải nuôi. Ở project này, Feast 0.69 còn đòi pandas cũ hơn bản đang dùng, nên phải tách ra một môi trường riêng.
 
 Con số thì không khác: 75.593 dòng mà cả hai cùng có, chênh lệch lớn nhất là 0. Vậy câu hỏi không phải "cái nào đúng hơn", mà là "có đáng nuôi thêm không".
+
+## Kết luận cho project này
+
+**Không chuyển sang Feast.** Chỉ có một nguồn dữ liệu, đến mỗi ngày một lần, và một model dùng nó. Bản tự làm cho ra cùng con số, lại giữ được mọi phiên trong online store nên chạy bù không đè mất số mới.
+
+Giữ lại hai thói quen học được từ Feast:
+
+- Mỗi nguồn dữ liệu mới phải có cột "biết từ lúc nào", và `validate` phải kiểm tra cột đó.
+- Mỗi feature phải có hạn dùng, và quá hạn thì không được im lặng.
+
+Xét lại khi có thêm nguồn công bố vào giờ khác, như báo cáo tài chính, hoặc có thêm nhóm khác dùng chung feature.
 
 Tự thử: [bài 25 của sổ tay](commands.md#tự-thực-hành).
