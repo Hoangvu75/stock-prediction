@@ -8,7 +8,7 @@ from typing import Any
 import httpx
 
 from stock_prediction.moves.model import Ollama, Prompt, Settings, Weights
-from tests.moves import ROOT, write_yaml
+from tests.moves import write_yaml
 
 MODEL = Weights("made-up:1b", "a" * 64)
 EMBEDDER = Weights("vectors:latest", "0123456789abcdef" * 4)
@@ -21,7 +21,13 @@ SETTINGS = Settings(
     temperature=0,
     seed=0,
 )
-PROMPT = Prompt.load(ROOT / "moves/prompt.txt")
+# Not the real one, so that a change of its words breaks no test
+PROMPT = Prompt(
+    "{symbol} ({name}, {business}) {direction} {size}% on {session}, tone {tone}.\n"
+    "Market: {median}%, {down} of {of}.\n"
+    "{articles}\n"
+    "End.\n"
+)
 
 
 def write_model_files(folder: Path) -> None:
@@ -44,7 +50,8 @@ def write_model_files(folder: Path) -> None:
 class FakeOllama:
     """`reasons` is what the model answers, and `vector` gives the vector of a text.
 
-    `broken` has an answer or an error for a path, in place of the good answer.
+    `broken` has an answer or an error for a path, in place of the good answer. `tokens` are those
+    of the prompt and of the answer.
     """
 
     def __init__(
@@ -52,10 +59,13 @@ class FakeOllama:
         *reasons: tuple[int, str],
         vector: Callable[[str], list[float]] = lambda text: [1.0, 0.0],
         broken: dict[str, httpx.Response | Exception] | None = None,
+        tokens: tuple[int, int] | None = None,
     ) -> None:
         self.reasons = [{"article": article, "quote": quote} for article, quote in reasons]
         self.vector = vector
         self.broken = broken or {}
+        names = ("prompt_eval_count", "eval_count")
+        self.counts = dict(zip(names, tokens, strict=True)) if tokens else {}
         self.digests = {MODEL.name: MODEL.digest, EMBEDDER.name: EMBEDDER.digest}
         self.requests: list[httpx.Request] = []
 
@@ -75,7 +85,7 @@ class FakeOllama:
                 texts = json.loads(request.content)["input"]
                 return httpx.Response(200, json={"embeddings": [self.vector(x) for x in texts]})
             case "POST", "/api/chat":
-                return said(json.dumps({"reasons": self.reasons}))
+                return said(json.dumps({"reasons": self.reasons}), **self.counts)
         return httpx.Response(404)
 
     def client(self) -> httpx.Client:
@@ -101,6 +111,6 @@ class FakeOllama:
         return [body["messages"][0]["content"] for body in self.bodies("/api/chat")]
 
 
-def said(content: object, done_reason: object = "stop") -> httpx.Response:
+def said(content: object, done_reason: object = "stop", **counts: object) -> httpx.Response:
     message = {"role": "assistant", "content": content}
-    return httpx.Response(200, json={"message": message, "done_reason": done_reason})
+    return httpx.Response(200, json={"message": message, "done_reason": done_reason, **counts})

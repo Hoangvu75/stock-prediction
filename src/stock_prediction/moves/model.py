@@ -8,10 +8,12 @@ import json
 import math
 import re
 from collections.abc import Mapping, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from itertools import batched
 from pathlib import Path
 from string import Formatter
+from typing import Protocol
 
 import httpx
 from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential_jitter
@@ -169,6 +171,36 @@ class Choice:
     quote: str
 
 
+@dataclass(frozen=True)
+class Tokens:
+    prompt: int
+    answer: int
+
+
+@dataclass
+class Search:
+    """The choice of `given`, what the model reads, from this number of articles."""
+
+    articles: int
+    given: Sequence[Article] = ()
+
+
+@dataclass
+class Chat:
+    """One request to the model. A server need not tell the tokens."""
+
+    model: str
+    prompt: str
+    choices: Sequence[Choice] = ()
+    tokens: Tokens | None = None
+
+
+class Observer(Protocol):
+    """Is told of each step. The results are in the step when the context ends without an error."""
+
+    def __call__(self, step: Search | Chat, /) -> AbstractContextManager[object]: ...
+
+
 class Ollama:
     """The requests to the server at the base address of the client."""
 
@@ -203,7 +235,8 @@ class Ollama:
             vectors += _vectors(self._ask("POST", "/api/embed", body), len(block))
         return vectors
 
-    def chat(self, settings: Settings, message: str) -> list[Choice]:
+    def chat(self, settings: Settings, message: str, step: Chat | None = None) -> list[Choice]:
+        """`step` gets the number of tokens, also of an answer that cannot be used."""
         body = {
             "model": settings.model.name,
             "messages": [{"role": "user", "content": message}],
@@ -217,7 +250,10 @@ class Ollama:
                 "num_predict": settings.longest_answer,
             },
         }
-        return _choices(self._ask("POST", "/api/chat", body))
+        answer = self._ask("POST", "/api/chat", body)
+        if step is not None:
+            step.tokens = _tokens(answer)
+        return _choices(answer)
 
     def _ask(self, method: str, path: str, body: object = None) -> dict[str, object]:
         try:
@@ -238,10 +274,13 @@ class Ollama:
 class LanguageModel:
     """A chooser that shows the model the articles closest to the question."""
 
-    def __init__(self, settings: Settings, prompt: Prompt, ollama: Ollama) -> None:
+    def __init__(
+        self, settings: Settings, prompt: Prompt, ollama: Ollama, watch: Observer = nullcontext
+    ) -> None:
         self._settings = settings
         self._prompt = prompt
         self._ollama = ollama
+        self._watch = watch
         # Questions about the same days share most of their articles
         self._known: dict[str, list[float]] = {}
 
@@ -249,10 +288,18 @@ class LanguageModel:
     def name(self) -> str:
         return self._settings.model.name
 
+    @property
+    def digest(self) -> str:
+        return self._settings.model.digest
+
     def __call__(self, question: Question, articles: Sequence[Article]) -> list[Reason]:
-        given = self.search(question, articles)
-        choices = self._ollama.chat(self._settings, self._prompt.fill(question, given))
-        return [Reason(_url(choice.article, given), choice.quote) for choice in choices]
+        search = Search(len(articles))
+        with self._watch(search):
+            search.given = self.search(question, articles)
+        chat = Chat(self.name, self._prompt.fill(question, search.given))
+        with self._watch(chat):
+            chat.choices = self._ollama.chat(self._settings, chat.prompt, chat)
+        return [Reason(_url(choice.article, search.given), choice.quote) for choice in chat.choices]
 
     def search(self, question: Question, articles: Sequence[Article]) -> list[Article]:
         """The articles for the model, oldest first."""
@@ -303,6 +350,14 @@ def _vectors(answer: Mapping[str, object], count: int) -> list[list[float]]:
         if not numbers or not vector or len(vector) != len(vectors[0]):
             raise ModelError("/api/embed: a vector is not a list of numbers of the same length")
     return vectors
+
+
+def _tokens(answer: Mapping[str, object]) -> Tokens | None:
+    """Only for the trace, so an answer without them is still a good one."""
+    prompt, written = answer.get("prompt_eval_count"), answer.get("eval_count")
+    if not isinstance(prompt, int) or not isinstance(written, int):
+        return None
+    return Tokens(prompt, written)
 
 
 def _choices(answer: Mapping[str, object]) -> list[Choice]:

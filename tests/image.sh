@@ -10,6 +10,14 @@ docker run --rm --interactive --network none --read-only --cap-drop ALL \
   --env MLFLOW_TRACKING_URI=sqlite:////tmp/mlflow.db --env EXPECTED_COMMIT="$2" \
   --entrypoint bash "$1" -euo pipefail <<'SCRIPT'
 mkdir data/raw
+# Before there are prices: the entry point is there, and the first thing that it misses is data
+test "$(ls moves)" = $'prompt.txt\nsettings.yaml'
+if said=$(explain-moves why BSR); then
+  echo "explain-moves found prices that nobody wrote" >&2
+  exit 1
+fi
+grep --fixed-strings 'data/raw/prices_dnse.parquet is missing' <<<"$said"
+python -c 'from stock_prediction.moves import command as c; c.Settings.load(c.SETTINGS); c.Prompt.load(c.PROMPT)'
 python /tests/fake_prices.py
 stock-prediction validate
 stock-prediction features

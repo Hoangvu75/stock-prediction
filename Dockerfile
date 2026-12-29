@@ -43,6 +43,8 @@ RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv --mount=from=build,sourc
     uv pip install --python /opt/venv --no-deps --no-cache --compile-bytecode /dist/*.whl
 WORKDIR /app
 COPY config ./config
+# What `explain-moves` asks and which model; the graded questions stay out
+COPY moves/prompt.txt moves/settings.yaml ./moves/
 COPY params.yaml ./
 RUN install --directory --owner=app --group=app data
 # HOME: the only place that stays writable when the root file system is read-only
