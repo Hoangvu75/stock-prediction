@@ -13,7 +13,13 @@ from psycopg.types.json import Jsonb
 
 from stock_prediction import answers, api, online, registry
 from stock_prediction.features import FEATURES
-from tests.conftest import DAYS, pass_gate, register_lightgbm, served
+from tests.conftest import (
+    DAYS,
+    pass_gate,
+    register_lightgbm,
+    served,
+    with_another_signal,
+)
 from tests.test_online import write_session
 
 SESSION = date(2026, 12, 25)
@@ -472,8 +478,7 @@ def test_end_to_end_finds_the_answers_after_a_feature_changed(
             first = client.get("/predictions/AAA")
             held = db.execute("SELECT features FROM features WHERE symbol = 'AAA'").fetchone()
             assert held is not None and isinstance(held[0], dict)
-            changed = dict(held[0])
-            changed["ret_5"] = float(changed["ret_5"]) + 1.0
+            changed = with_another_signal(held[0])
             db.execute(
                 "UPDATE features SET features = %s WHERE symbol = 'AAA'",
                 (Jsonb(changed),),

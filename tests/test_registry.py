@@ -12,18 +12,22 @@ from stock_prediction import registry
 from stock_prediction.evaluation import HOLDOUT_START
 from stock_prediction.features import FEATURES
 from stock_prediction.models import LightGbmModel, LinearModel, ZeroReturn
-from tests.conftest import pass_gate, register_lightgbm
+from tests.conftest import (
+    SIGNAL,
+    UNKNOWN,
+    noise,
+    pass_gate,
+    random_features,
+    register_lightgbm,
+)
 
 DAYS = pd.bdate_range("2025-01-01", "2026-01-30")
 
 
 @pytest.fixture
 def data() -> pd.DataFrame:
-    rng = np.random.default_rng(0)
-    index = pd.MultiIndex.from_product([["AAA", "BBB", "CCC"], DAYS], names=["symbol", "date"])
-    values = rng.normal(0, 1, (len(index), len(FEATURES)))
-    frame = pd.DataFrame(values, index=index, columns=list(FEATURES)).reset_index()
-    frame["target"] = 0.01 * frame["ret_5"] + rng.normal(0, 0.03, len(frame))
+    frame = random_features(["AAA", "BBB", "CCC"], DAYS)
+    frame["target"] = 0.01 * frame[SIGNAL] + noise(len(frame))
     return frame
 
 
@@ -112,7 +116,7 @@ def test_register_promote_predict_and_roll_back(data: pd.DataFrame, name: str) -
         with pytest.raises(mlflow.MlflowException):
             registry.promote(3, skip_gate=skip_gate)
     with pytest.raises(mlflow.MlflowException, match="schema"):
-        registry.predict_with(1, latest.assign(rsi_14="high"))
+        registry.predict_with(1, latest.assign(**{SIGNAL: "high"}))
 
 
 @pytest.mark.usefixtures("code_state")
@@ -121,7 +125,7 @@ def test_sessions_after_the_test_period_change_the_model_but_not_its_score(
 ) -> None:
     changed = data.copy()
     newest = changed["date"] >= HOLDOUT_START
-    changed.loc[newest, "target"] = -10 * changed.loc[newest, "ret_5"]
+    changed.loc[newest, "target"] = -10 * changed.loc[newest, SIGNAL]
     latest = data[data["date"] == DAYS[-1]]
 
     scores, predictions = [], []
@@ -277,7 +281,7 @@ def test_predict_uses_the_columns_of_the_version(
     latest = data[data["date"] == DAYS[-1]]
     expected = registry.predict_with(version, latest)
 
-    extra = registry.predict_with(version, latest.assign(ret_3=0.1))
+    extra = registry.predict_with(version, latest.assign(**{UNKNOWN: 0.1}))
     pd.testing.assert_frame_equal(extra, expected)
     other_order = registry.predict_with(version, latest[list(reversed(latest.columns))])
     pd.testing.assert_frame_equal(other_order, expected)
@@ -286,7 +290,11 @@ def test_predict_uses_the_columns_of_the_version(
 @pytest.mark.usefixtures("code_state")
 @pytest.mark.parametrize(
     ("dropped", "needed"),
-    [(["day_of_week"], "day_of_week"), (["month", "rsi_14"], "rsi_14, month")],
+    [
+        ([FEATURES[1]], FEATURES[1]),
+        # named in the order of the version
+        ([FEATURES[-1], FEATURES[2]], f"{FEATURES[2]}, {FEATURES[-1]}"),
+    ],
 )
 def test_predict_names_the_features_the_version_needs(
     data: pd.DataFrame, dropped: list[str], needed: str

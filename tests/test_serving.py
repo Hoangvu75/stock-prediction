@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from stock_prediction import registry, serving
 from stock_prediction.features import FEATURES
 from stock_prediction.models import LightGbmModel
-from tests.conftest import DAYS
+from tests.conftest import DAYS, UNKNOWN, WHOLE
 
 SERVICE = "returns"
 
@@ -69,7 +69,8 @@ def test_predictions_match_predict_with_even_when_keys_are_shuffled(
     again = client.post(f"/v1/models/{SERVICE}:predict", json={"instances": shuffled})
     assert again.json()["predictions"] == body["predictions"]
 
-    whole = [dict(instance, day_of_week=float(instance["day_of_week"])) for instance in instances]
+    assert all(isinstance(instance[WHOLE], int) for instance in instances)
+    whole = [{**instance, WHOLE: float(instance[WHOLE])} for instance in instances]
     as_float = client.post(f"/v1/models/{SERVICE}:predict", json={"instances": whole})
     assert as_float.json()["predictions"] == body["predictions"]
 
@@ -87,16 +88,16 @@ def test_an_extra_key_is_ignored_and_a_renamed_key_is_missing(
     instances = _instances(latest)
     expected = client.post(f"/v1/models/{SERVICE}:predict", json={"instances": instances})
 
-    extra = [dict(instance, ret_3=0.1) for instance in instances]
+    extra = [{**instance, UNKNOWN: 0.1} for instance in instances]
     response = client.post(f"/v1/models/{SERVICE}:predict", json={"instances": extra})
     assert response.status_code == 200
     assert response.json()["predictions"] == expected.json()["predictions"]
 
     renamed = dict(instances[0])
-    renamed["weekday"] = renamed.pop("day_of_week")
+    renamed[UNKNOWN] = renamed.pop(FEATURES[1])
     refused = client.post(f"/v1/models/{SERVICE}:predict", json={"instances": [renamed]})
     assert refused.status_code == 422
-    assert refused.json()["detail"] == "instance 0: missing day_of_week"
+    assert refused.json()["detail"] == f"instance 0: missing {FEATURES[1]}"
 
 
 @pytest.mark.usefixtures("code_state")
@@ -130,20 +131,22 @@ def test_another_model_name_is_not_found(data: pd.DataFrame, tmp_path: Path) -> 
 
 
 def _bad_instances(instance: dict[str, float | int]) -> list[tuple[object, str]]:
+    # A feature of its own for each fault, so that the answer cannot name the right one by luck
+    absent, old, null, text, boolean, huge = [name for name in FEATURES if name != WHOLE][:6]
     missing = dict(instance)
-    del missing["rsi_14"]
+    del missing[absent]
     renamed = dict(instance)
-    renamed["weekday"] = renamed.pop("day_of_week")
+    renamed[UNKNOWN] = renamed.pop(old)
     return [
         ([], "instances"),
-        ([missing], "rsi_14"),
-        ([renamed], "day_of_week"),
-        ([dict(instance, ret_1=None)], "ret_1"),
-        ([dict(instance, ret_5="high")], "ret_5"),
-        ([dict(instance, ret_10=True)], "ret_10"),
-        ([instance, dict(instance, day_of_week=4.5)], "day_of_week"),
-        ([dict(instance, day_of_week=2**32)], "day_of_week"),
-        ([dict(instance, ret_20=10**400)], "ret_20"),
+        ([missing], absent),
+        ([renamed], old),
+        ([{**instance, null: None}], null),
+        ([{**instance, text: "high"}], text),
+        ([{**instance, boolean: True}], boolean),
+        ([instance, {**instance, WHOLE: 4.5}], WHOLE),
+        ([{**instance, WHOLE: 2**32}], WHOLE),
+        ([{**instance, huge: 10**400}], huge),
     ]
 
 
@@ -162,22 +165,22 @@ def test_bad_input_is_refused_and_names_the_feature(data: pd.DataFrame, tmp_path
         assert feature in response.json()["detail"]
 
     for value in (float("nan"), float("inf")):
-        raw = json.dumps({"instances": [dict(instance, ret_1=value)]}, allow_nan=True)
+        raw = json.dumps({"instances": [{**instance, FEATURES[0]: value}]}, allow_nan=True)
         response = client.post(
             f"/v1/models/{SERVICE}:predict",
             content=raw,
             headers={"content-type": "application/json"},
         )
         assert response.status_code == 422
-        assert "ret_1" in response.json()["detail"]
+        assert FEATURES[0] in response.json()["detail"]
 
     second = client.post(
         f"/v1/models/{SERVICE}:predict",
-        json={"instances": [instance, {k: v for k, v in instance.items() if k != "month"}]},
+        json={"instances": [instance, {k: v for k, v in instance.items() if k != FEATURES[1]}]},
     )
     assert second.status_code == 422
     assert "1" in second.json()["detail"]
-    assert "month" in second.json()["detail"]
+    assert FEATURES[1] in second.json()["detail"]
 
 
 @pytest.mark.usefixtures("code_state")
@@ -255,7 +258,7 @@ def test_predict_calls_are_counted_by_status_and_prediction(
     latest = data[data["date"] == DAYS[-1]]
     instances = _instances(latest)
     missing = dict(instances[0])
-    del missing["rsi_14"]
+    del missing[FEATURES[1]]
 
     first = client.post(f"/v1/models/{SERVICE}:predict", json={"instances": instances})
     second = client.post(f"/v1/models/{SERVICE}:predict", json={"instances": instances})

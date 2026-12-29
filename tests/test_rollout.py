@@ -9,7 +9,14 @@ from fastapi.testclient import TestClient
 
 from stock_prediction import registry, rollout
 from stock_prediction.features import FEATURES
-from tests.conftest import DAYS, Rewrite, pass_gate, register_lightgbm, served
+from tests.conftest import (
+    DAYS,
+    Rewrite,
+    pass_gate,
+    register_lightgbm,
+    served,
+    with_another_signal,
+)
 
 OTHER = 5
 
@@ -66,11 +73,7 @@ def test_compare_fails_when_a_served_feature_differs(data: pd.DataFrame, tmp_pat
     features = latest(data)
     inner = served(version, tmp_path / "model", registry.MODEL_NAME)
 
-    def alter(row: dict[str, object]) -> dict[str, object]:
-        # The tiny tree may ignore ret_60; ret_5 is in the training target
-        return dict(row, ret_5=float(row["ret_5"]) + 1.0)  # type: ignore[arg-type]
-
-    model = through(inner, Rewrite(inner._transport, rewrite=alter))
+    model = through(inner, Rewrite(inner._transport, rewrite=with_another_signal))
     offline = registry.predict_with(version, features).set_index("symbol")["prediction"]
 
     with pytest.raises(rollout.SmokeTestError, match="symbols differ") as error:
@@ -93,12 +96,12 @@ def test_compare_fails_when_the_server_refuses_a_feature(
     inner = served(version, tmp_path / "model", registry.MODEL_NAME)
 
     def drop(row: dict[str, object]) -> dict[str, object]:
-        row.pop("rsi_14")
+        row.pop(FEATURES[1])
         return row
 
     model = through(inner, Rewrite(inner._transport, rewrite=drop))
 
-    with pytest.raises(rollout.SmokeTestError, match="rsi_14") as error:
+    with pytest.raises(rollout.SmokeTestError, match=f"missing {FEATURES[1]}") as error:
         rollout.compare(model, version, latest(data))
 
     assert "422" in str(error.value)

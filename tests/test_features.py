@@ -192,11 +192,11 @@ def test_a_retired_feature_is_still_computed(monkeypatch: pytest.MonkeyPatch) ->
     before = build_features(prices)
     kept = tuple(name for name in FEATURES if name != "rsi_14")
     monkeypatch.setattr(features_module, "FEATURES", kept)
-    monkeypatch.setattr(features_module, "COMPUTED", (*kept, "rsi_14"))
+    monkeypatch.setattr(features_module, "COMPUTED", (*kept, "rsi_14", *RETIRED))
 
     after = build_features(prices)
 
-    assert list(after.columns) == ["symbol", "date", *kept, "rsi_14"]
+    assert list(after.columns) == ["symbol", "date", *kept, "rsi_14", *RETIRED]
     pd.testing.assert_frame_equal(after[before.columns], before, check_exact=True)
     with pytest.raises(pa.errors.SchemaErrors):
         features_schema().validate(after.assign(rsi_14=101.0), lazy=True)
