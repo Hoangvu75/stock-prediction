@@ -34,7 +34,6 @@ FEATURES: tuple[str, ...] = (
     "market_ret_20",
     "excess_ret_5",
     "excess_ret_20",
-    "day_of_week",
     "month",
 )
 # Still computed, but new versions do not learn from them: a version in use was trained with them.
@@ -102,7 +101,6 @@ def build_features(prices: pd.DataFrame) -> pd.DataFrame:
     features = features.join(market, on="date")
     for n in (5, 20):
         features[f"excess_ret_{n}"] = features[f"ret_{n}"] - features[f"market_ret_{n}"]
-    features["day_of_week"] = frame["date"].dt.day_of_week.astype("float64")
     features["month"] = frame["date"].dt.month.astype("float64")
     features = features[["symbol", "date", *COMPUTED]].dropna(ignore_index=True)
     return features_schema().validate(features, lazy=True)
