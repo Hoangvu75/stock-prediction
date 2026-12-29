@@ -1,7 +1,10 @@
 import json
-from collections.abc import Callable
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
+from string import Formatter
 from typing import Any
 
 import httpx
@@ -10,7 +13,16 @@ import yaml
 
 from stock_prediction.moves import model
 from stock_prediction.moves.explain import Answer, Article, Reason, explain
-from stock_prediction.moves.model import Choice, LanguageModel, ModelError, Prompt, Settings
+from stock_prediction.moves.model import (
+    Chat,
+    Choice,
+    LanguageModel,
+    ModelError,
+    Prompt,
+    Search,
+    Settings,
+    Tokens,
+)
 from tests.moves import BEFORE, ROOT, SESSION, article, at, question, write_yaml
 from tests.moves.fake_ollama import (
     EMBEDDER,
@@ -62,12 +74,11 @@ def test_the_settings_have_every_field(tmp_path: Path) -> None:
     assert Settings.load(tmp_path / "moves/settings.yaml") == SETTINGS
 
 
-def test_the_committed_settings_and_prompt_load() -> None:
+def test_the_committed_settings_load() -> None:
     settings = Settings.load(ROOT / "moves/settings.yaml")
 
     assert settings.model.name
     assert settings.articles == 10
-    Prompt.load(ROOT / "moves/prompt.txt")
 
 
 def test_a_digest_in_capital_letters_is_the_same(tmp_path: Path) -> None:
@@ -155,22 +166,33 @@ def test_a_missing_prompt_is_refused(tmp_path: Path) -> None:
         Prompt.load(tmp_path / "prompt.txt")
 
 
+def test_the_committed_prompt_has_every_placeholder_and_no_other() -> None:
+    """Its words may change without a change here."""
+    prompt = Prompt.load(ROOT / "moves/prompt.txt")
+
+    found = {name for _, name, _, _ in Formatter().parse(prompt.text) if name is not None}
+    assert found == model.PLACEHOLDERS
+    # Doubled braces are no placeholder, and would reach the model as {name}
+    assert re.findall(r"\{\w*\}", prompt.fill(question(), [article()])) == []
+
+
 def test_the_prompt_has_the_move_the_market_and_numbered_articles() -> None:
     first = article("a", "One", "First", at(BEFORE, 19, 5))
     second = article("b", "Two", "", at(SESSION, 9, 40))
 
     text = PROMPT.fill(question(first, second, move=-6.2, median=-0.3), [first, second])
 
-    assert text.startswith(
-        "Cổ phiếu XFLY (Biển Xanh, ngành: hàng không) giảm 6.2% trong phiên 10/03/2027. "
-        "Cùng phiên, một nửa số cổ phiếu VN30 thay đổi dưới -0.3%, và 18 trên 33 mã giảm.\n"
+    assert text == (
+        "XFLY (Biển Xanh, hàng không) giảm 6.2% on 10/03/2027, tone xấu.\n"
+        "Market: -0.3%, 18 of 33.\n"
+        "[1] (09/03 19:05) One. First\n"
+        "[2] (10/03 09:40) Two. \n"
+        "End.\n"
     )
-    assert "\n[1] (09/03 19:05) One. First\n[2] (10/03 09:40) Two. \n" in text
-    assert "nên tin phải là tin xấu" in text
 
 
 @pytest.mark.parametrize(
-    ("move", "words"), [(0.1, ("tăng 0.1%", "tin tốt")), (0.0, ("giảm 0.0%", "tin xấu"))]
+    ("move", "words"), [(0.1, ("tăng 0.1%", "tone tốt")), (0.0, ("giảm 0.0%", "tone xấu"))]
 )
 def test_a_move_of_zero_counts_as_a_fall(move: float, words: tuple[str, str]) -> None:
     text = PROMPT.fill(question(move=move), [])
@@ -396,6 +418,58 @@ def test_the_numbers_of_the_model_become_addresses() -> None:
     reasons = language_model(server)(question(), many(3))
 
     assert reasons == [Reason("u1", "Title 1"), Reason("u0", "Title 0")]
+
+
+class Watcher:
+    """Keeps every step as it was when its context began and when it ended."""
+
+    def __init__(self) -> None:
+        self.began: list[Search | Chat] = []
+        self.ended: list[Search | Chat] = []
+
+    @contextmanager
+    def __call__(self, step: Search | Chat, /) -> Iterator[None]:
+        self.began.append(replace(step))
+        try:
+            yield
+        finally:
+            self.ended.append(step)
+
+
+def test_an_observer_is_told_of_the_search_and_of_the_chat() -> None:
+    server = FakeOllama((2, "Title 1"), tokens=(812, 34))
+    watcher = Watcher()
+    settings = replace(SETTINGS, articles=2)
+
+    LanguageModel(settings, PROMPT, server.ollama(), watcher)(question(), many(3))
+
+    [prompt] = server.prompts
+    assert watcher.began == [Search(3), Chat("made-up:1b", prompt)]
+    assert watcher.ended == [
+        Search(3, many(2)),
+        Chat("made-up:1b", prompt, [Choice(2, "Title 1")], Tokens(812, 34)),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("answer", "tokens"),
+    [
+        (httpx.Response(500), None),
+        (said("Not JSON"), None),
+        (said("Not JSON", prompt_eval_count=812), None),
+        (said("Not JSON", prompt_eval_count="812", eval_count=34), None),
+        (said("Not JSON", prompt_eval_count=812, eval_count=34), Tokens(812, 34)),
+    ],
+)
+def test_an_observer_is_told_of_a_chat_that_fails(
+    answer: httpx.Response, tokens: Tokens | None
+) -> None:
+    server = FakeOllama(broken={"/api/chat": answer})
+    watcher = Watcher()
+
+    message(lambda: LanguageModel(SETTINGS, PROMPT, server.ollama(), watcher)(question(), many(1)))
+
+    assert watcher.ended[1:] == [Chat("made-up:1b", server.prompts[0], (), tokens)]
 
 
 @pytest.mark.parametrize("number", [0, -1, 11, 10**30])

@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from datetime import UTC, date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pandas as pd
@@ -8,7 +8,7 @@ import pytest
 from stock_prediction.data import news
 from stock_prediction.moves.explain import Answer, Article, Question, Reason
 from stock_prediction.moves.questions import QuestionError
-from stock_prediction.moves.why import describe, load_question
+from stock_prediction.moves.why import describe, has_evening_news, load_question
 from tests.moves import SESSION, article, at, question, write_real, write_table
 
 FRIDAY = date(2027, 3, 5)
@@ -244,6 +244,24 @@ def test_control_characters_are_not_printed() -> None:
 
     assert lines[3] == '- "One two"'
     assert lines[4] == "  [31mRed title (alpha.test, 10/03 09:00)"
+
+
+@pytest.mark.parametrize(
+    ("moment", "expected"),
+    [
+        (at(SESSION, 15), False),
+        (at(SESSION, 15, 0, 1), True),
+        (at(SESSION, 21), True),
+        (at(SESSION, 21, 0, 1), False),
+        (at(SESSION - timedelta(days=1), 16), False),
+        # 15:30 in Vietnam
+        (datetime(2027, 3, 10, 8, 30, tzinfo=UTC), True),
+    ],
+)
+def test_news_of_the_evening_is_from_after_the_close(moment: datetime, expected: bool) -> None:
+    articles = [article(published_at=at(SESSION, 9)), article(published_at=moment)]
+
+    assert has_evening_news(articles, SESSION) is expected
 
 
 def test_the_day_of_the_previous_session_is_read_to_its_end(folder: Path) -> None:

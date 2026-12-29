@@ -1,6 +1,8 @@
 # Only what the image needs, so that data and secrets can never end up in it
 *
 !config
+!moves/prompt.txt
+!moves/settings.yaml
 !params.yaml
 !pyproject.toml
 !README.md

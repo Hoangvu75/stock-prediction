@@ -1,11 +1,12 @@
 """Command line entry point of `explain-moves`, run in the root of the repository.
 
-The logs of CI are public and the news belongs to the newspapers, so `grade` and `check` print no
-title or summary. `why` is for a person at a terminal and quotes them.
+The logs of CI are public and the news belongs to the newspapers, so `grade`, `check` and `nightly`
+print no title or summary. `why` is for a person at a terminal and quotes them.
 """
 
 import argparse
 import json
+import logging
 import os
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
@@ -15,13 +16,25 @@ from typing import Any
 
 import httpx
 
-from stock_prediction.moves.explain import Chooser, explain
+from stock_prediction.moves.explain import Answer, Chooser, Question, explain
 from stock_prediction.moves.gate import REPORT, GateError, compare, outdated
 from stock_prediction.moves.gate import describe as describe_comparison
 from stock_prediction.moves.grade import Grade, grade, newest_mention, say_nothing, summary
-from stock_prediction.moves.model import LanguageModel, ModelError, Ollama, Prompt, Settings
+from stock_prediction.moves.model import (
+    LanguageModel,
+    ModelError,
+    Observer,
+    Ollama,
+    Prompt,
+    Settings,
+)
 from stock_prediction.moves.questions import Case, QuestionError, load_invented, load_real
-from stock_prediction.moves.why import describe, load_question
+from stock_prediction.moves.why import (
+    NO_EVENING_NEWS,
+    describe,
+    has_evening_news,
+    load_question,
+)
 from stock_prediction.online import MaterializeError
 
 INVENTED = Path("moves/invented.yaml")
@@ -36,7 +49,7 @@ OLLAMA_URL = "http://localhost:11434"
 
 
 @contextmanager
-def _language_model() -> Iterator[LanguageModel]:
+def _language_model(watch: Observer = nullcontext) -> Iterator[LanguageModel]:
     """The model of the settings, after a check that the server has exactly this one."""
     settings, prompt = Settings.load(SETTINGS), Prompt.load(PROMPT)
     url = os.environ.get("OLLAMA_URL") or OLLAMA_URL
@@ -49,7 +62,7 @@ def _language_model() -> Iterator[LanguageModel]:
     with client:
         ollama = Ollama(client)
         ollama.check(settings)
-        yield LanguageModel(settings, prompt, ollama)
+        yield LanguageModel(settings, prompt, ollama, watch)
 
 
 # Built only when chosen, because the model needs a server
@@ -106,11 +119,49 @@ def run_grade(args: argparse.Namespace) -> None:
         args.report.write_text(text + "\n", encoding="utf-8")
 
 
+def _answer(question: Question, trace: bool) -> Answer:
+    if not trace:
+        with _language_model() as choose:
+            return explain(question, choose)
+    # MLflow takes seconds to import, which an answer without a trace should not pay for
+    from stock_prediction.moves.trace import Tracer
+
+    tracer = Tracer(PROMPT)
+    with _language_model(tracer) as choose:
+        try:
+            answer, _ = tracer.explain(question, choose)
+        finally:
+            tracer.finish()
+    return answer
+
+
 def run_why(args: argparse.Namespace) -> None:
     question = load_question(args.symbol, args.session, args.news, args.prices, COMPANIES, UNIVERSE)
-    with _language_model() as choose:
-        answer = explain(question, choose)
-    print(describe(question, answer))
+    print(describe(question, _answer(question, args.trace)))
+    if not has_evening_news(question.articles, question.session):
+        print(NO_EVENING_NEWS)
+
+
+def run_nightly(args: argparse.Namespace) -> None:
+    import psycopg
+
+    from stock_prediction.moves import nightly
+    from stock_prediction.moves.trace import Tracer
+
+    news = args.news or f"{args.source.rstrip('/')}/news"
+    questions = nightly.load_questions(args.session, args.source, news, COMPANIES, UNIVERSE)
+    try:
+        # Before the questions, which take minutes and would be lost without a database
+        with psycopg.connect(autocommit=True) as connection:
+            explanations: list[nightly.Explanation] = []
+            if questions:
+                tracer = Tracer(PROMPT)
+                with _language_model(tracer) as choose:
+                    explanations = nightly.ask(questions, choose, tracer)
+            nightly.store(connection, args.session, explanations)
+    except psycopg.Error as error:
+        # The other lines can repeat a row, and so the text of an article
+        raise MaterializeError(f"PostgreSQL: {str(error).partition('\n')[0]}") from error
 
 
 def run_check(args: argparse.Namespace) -> None:
@@ -155,7 +206,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
     command.add_argument("--news", default="data/news", help="s3:// or a folder of save-news")
     command.add_argument("--prices", type=Path, default=Path("data/raw/prices_dnse.parquet"))
+    command.add_argument(
+        "--trace", action="store_true", help="keep a trace of the answer in MLflow"
+    )
     command.set_defaults(run=run_why)
+
+    command = commands.add_parser(
+        "nightly", help="explain the large moves of a session and store the answers in PostgreSQL"
+    )
+    command.add_argument("--session", type=date.fromisoformat, required=True, metavar="YYYY-MM-DD")
+    command.add_argument("--source", required=True, help="s3:// or a folder of sessions")
+    command.add_argument(
+        "--news", help="s3:// or a folder of save-news; default: the folder news in the source"
+    )
+    command.set_defaults(run=run_nightly)
 
     command = commands.add_parser("check", help="refuse a score that is outdated or below main")
     command.add_argument(
@@ -169,6 +233,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     args = build_parser().parse_args(argv)
     try:
         args.run(args)

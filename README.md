@@ -62,6 +62,8 @@ uv run stock-prediction save-news --to data/news   # optional: stores finance ne
 uv run explain-moves grade --by newest --only invented  # grades answers to "why did this stock move?"
 uv run explain-moves grade --by model           # the same for a language model on an Ollama server, see moves/settings.yaml
 uv run explain-moves why BSR                    # news that may explain the last move, from data/news and the prices
+uv run explain-moves why BSR --trace            # the same, and keeps in MLflow what the model read and said
+uv run explain-moves nightly --session 2027-03-10 --source s3://stock-prediction-daily  # explains every move of 2% or more, stores the answers in PostgreSQL and a trace of each in MLflow
 uv run explain-moves check --main ../main       # what CI asks: is the committed score of this version, and not clearly below main's?
 ```
 

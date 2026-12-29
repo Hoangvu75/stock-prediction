@@ -45,8 +45,8 @@ stages:
       size: 2933
     - path: src/stock_prediction/moves/model.py
       hash: md5
-      md5: c385546010b2f56e447bce8353a3a169
-      size: 14069
+      md5: 4fee2f3f6e642904edce7f9563fd344d
+      size: 15708
     - path: src/stock_prediction/moves/questions.py
       hash: md5
       md5: 8734efb747a2286a5d0bf2887709a68d

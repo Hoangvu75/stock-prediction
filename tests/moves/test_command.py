@@ -10,45 +10,19 @@ import yaml
 
 from stock_prediction.moves import command, model
 from tests.moves import (
-    BEFORE,
     RIGHT,
     ROOT,
     SESSION,
+    at,
     news_table,
     real_question,
     write_real,
     write_table,
-    write_yaml,
 )
 from tests.moves.fake_ollama import FakeOllama, write_model_files
 from tests.moves.test_gate import write_version
 
-
-@pytest.fixture
-def repository(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A folder with small files at the fixed paths, in which the command runs."""
-    good = {"id": "good", "at": "2027-03-10 09:40", "title": "Secret", "summary": "XFLY secret"}
-    shared = {
-        "symbol": "XFLY",
-        "move": -6.2,
-        "market": {"median": -0.3, "down": 18, "of": 33},
-        "news": [good],
-    }
-    write_yaml(
-        tmp_path / "moves/invented.yaml",
-        {
-            "companies": {"XFLY": {"name": "Biển Xanh", "business": "hàng không"}},
-            "session": SESSION,
-            "previous_session": BEFORE,
-            "questions": [
-                {"id": "with-ở", "kind": "cause", "right": ["good"], **shared},
-                {"id": "without", "kind": "noise", "right": [], **shared},
-            ],
-        },
-    )
-    write_real(tmp_path)
-    monkeypatch.chdir(tmp_path)
-    return tmp_path
+NOTE = "Lưu ý: chưa có tin nào sau 15:00 của phiên này, nên câu trả lời có thể thiếu."
 
 
 def serve(server: FakeOllama, monkeypatch: pytest.MonkeyPatch) -> list[str]:
@@ -227,22 +201,6 @@ def test_a_mistake_about_the_model_is_one_line(
     assert "must start with http://" in failure(capsys, "grade", "--by", "model")
 
 
-@pytest.fixture
-def stored(repository: Path) -> Path:
-    """The prices of two sessions and the news of the second one, at the default paths."""
-    closes = {"AAA": (100.0, 95.0), "BBB": (100.0, 99.0), "CCC": (100.0, 100.0)}
-    rows = [
-        (pd.Timestamp(day), symbol, close)
-        for symbol, of_symbol in closes.items()
-        for day, close in zip((BEFORE, SESSION), of_symbol, strict=True)
-    ]
-    prices = pd.DataFrame(rows, columns=["date", "symbol", "close"])
-    write_table(repository / "data/raw/prices_dnse.parquet", prices)
-    write_table(repository / f"data/news/{SESSION}.parquet", news_table())
-    write_model_files(repository)
-    return repository
-
-
 def test_why_with_a_reason(
     stored: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -262,6 +220,7 @@ Tin có thể là lý do:
 
 Đây là tin có thể liên quan, không phải lý do được chứng minh.
 Đã đọc 3 tin.
+{NOTE}
 """
     )
 
@@ -287,13 +246,26 @@ def test_why_without_a_reason(
 
     assert (
         capsys.readouterr().out
-        == """\
+        == f"""\
 CCC không đổi trong phiên 10/03/2027. VN30: trung vị giảm 1,0%, 2 trên 3 mã giảm.
 
 Không tìm thấy tin nào giải thích được mức thay đổi này.
 Đã đọc 3 tin.
+{NOTE}
 """
     )
+
+
+def test_why_has_no_note_with_news_of_the_evening(
+    stored: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    serve(FakeOllama(), monkeypatch)
+    evening = news_table().tail(1).assign(published_at=pd.Timestamp(at(SESSION, 15, 1)))
+    write_table(stored / f"data/news/{SESSION}.parquet", evening)
+
+    command.main(["why", "CCC"])
+
+    assert capsys.readouterr().out.endswith("Đã đọc 1 tin.\n")
 
 
 def test_why_reads_the_places_that_are_asked_for(
@@ -305,7 +277,7 @@ def test_why_reads_the_places_that_are_asked_for(
 
     command.main(["why", "AAA", "--news", "other", "--prices", "prices.parquet"])
 
-    assert capsys.readouterr().out.endswith("Đã đọc 3 tin.\n")
+    assert capsys.readouterr().out.endswith(f"Đã đọc 3 tin.\n{NOTE}\n")
 
 
 def test_a_mistake_about_why_is_one_line(
@@ -414,7 +386,8 @@ def test_the_score_belongs_to_every_file_that_it_depends_on() -> None:
         assert (ROOT / "moves" / stage["wdir"] / in_git).is_file(), path
     modules = {path.name for path in (ROOT / "src/stock_prediction/moves").glob("*.py")}
     used = {Path(path).name for path in deps if path.startswith("src/stock_prediction/moves/")}
-    assert used == modules - {"__init__.py", "command.py", "gate.py", "why.py"}
+    without_score = {"command.py", "gate.py", "nightly.py", "trace.py", "why.py"}
+    assert used == modules - {"__init__.py", *without_score}
     settings = {str(command.SETTINGS), str(command.PROMPT), str(command.INVENTED)}
     settings |= {str(command.REAL), str(command.COMPANIES), str(command.UNIVERSE)}
     assert settings | {str(command.NEWS), str(command.SESSIONS)} <= set(deps)
