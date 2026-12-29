@@ -5,6 +5,7 @@ description = "Production-style MLOps system forecasting VN30 stock returns"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "defusedxml>=0.7.1",
     "fastapi>=0.168",
     "httpx>=0.29.0",
     "lightgbm>=4.7",
@@ -37,6 +38,7 @@ dev = [
     "pytest>=9.2",
     "pytest-cov>=7.1",
     "ruff>=0.17.8",
+    "types-defusedxml>=0.7.0.20261226",
     "types-pyyaml>=6.0.12.20261223",
 ]
 

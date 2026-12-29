@@ -58,6 +58,7 @@ uv run stock-prediction gate --version 1        # the checks a version must pass
 uv run stock-prediction propose --version 1 --dry-run   # compares it with the champion, in plain words
 uv run stock-prediction promote --version 1 --unserved  # makes it the champion, also used to roll back
 uv run stock-prediction predict                 # 5-session forecasts by the champion
+uv run stock-prediction save-news --to data/news   # optional: stores finance news from public RSS feeds
 ```
 
 Runs and models go to the MLflow server of the cluster (see

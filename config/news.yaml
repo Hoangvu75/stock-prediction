@@ -1,0 +1,39 @@
+# Public RSS feeds that `save-news` stores, for explaining later why a stock moved. A feed holds only
+# the newest items, so what is missing here is lost; an article in two feeds is stored once.
+feeds:
+  - source: vietstock
+    url: https://vietstock.vn/144/chung-khoan.rss
+  - source: vietstock
+    url: https://vietstock.vn/733/doanh-nghiep.rss
+  - source: vietstock
+    url: https://vietstock.vn/737/doanh-nghiep/hoat-dong-kinh-doanh.rss
+  - source: vietstock
+    url: https://vietstock.vn/738/doanh-nghiep/co-tuc.rss
+  - source: vietstock
+    url: https://vietstock.vn/739/chung-khoan/giao-dich-noi-bo.rss
+  - source: vietstock
+    url: https://vietstock.vn/741/chung-khoan/niem-yet.rss
+  - source: vietstock
+    url: https://vietstock.vn/757/tai-chinh/ngan-hang.rss
+  - source: vietstock
+    url: https://vietstock.vn/582/nhan-dinh-phan-tich/phan-tich-co-ban.rss
+  - source: vietstock
+    url: https://vietstock.vn/1636/nhan-dinh-phan-tich/nhan-dinh-thi-truong.rss
+  - source: vietstock
+    url: https://vietstock.vn/34/hang-hoa/nhien-lieu.rss
+  - source: vietstock
+    url: https://vietstock.vn/742/hang-hoa/kim-loai.rss
+  - source: vietstock
+    url: https://vietstock.vn/3118/doanh-nghiep/trai-phieu-doanh-nghiep.rss
+  - source: cafef
+    url: https://cafef.vn/thi-truong-chung-khoan.rss
+  - source: cafef
+    url: https://cafef.vn/doanh-nghiep.rss
+  - source: cafef
+    url: https://cafef.vn/tai-chinh-ngan-hang.rss
+  - source: cafef
+    url: https://cafef.vn/bat-dong-san.rss
+  - source: cafef
+    url: https://cafef.vn/vi-mo-dau-tu.rss
+  - source: vnexpress
+    url: https://vnexpress.net/rss/kinh-doanh.rss

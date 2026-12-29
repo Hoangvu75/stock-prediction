@@ -24,6 +24,8 @@ from stock_prediction.data.dnse_auth import DnseAuth, MissingCredentialsError
 from stock_prediction.data.foreign import InvalidForeignError
 from stock_prediction.data.foreign import save as save_foreign_sessions
 from stock_prediction.data.ingest import fetch_all, write_atomically
+from stock_prediction.data.news import NewsError, load_feeds
+from stock_prediction.data.news import save as save_news_items
 from stock_prediction.data.sources import (
     VN_TZ,
     DnseSource,
@@ -705,6 +707,18 @@ def save_foreign(args: argparse.Namespace) -> None:
         raise SystemExit(1) from None
 
 
+def save_news(args: argparse.Namespace) -> None:
+    from stock_prediction.online import MaterializeError
+
+    try:
+        feeds = load_feeds(args.feeds)
+        with httpx.Client() as client:
+            save_news_items(args.to, feeds, client, datetime.now(UTC))
+    except (NewsError, MaterializeError) as error:
+        logger.error("%s", error)
+        raise SystemExit(1) from None
+
+
 def save_answers(args: argparse.Namespace) -> None:
     import psycopg
 
@@ -1000,6 +1014,13 @@ def build_parser() -> argparse.ArgumentParser:
     command.add_argument("--raw-dir", type=Path, default=Path("data/raw"))
     command.add_argument("--universe", type=Path, default=Path("config/universe.yaml"))
     command.set_defaults(run=save_foreign)
+
+    command = commands.add_parser(
+        "save-news", help="store the items of public RSS feeds, one file per day of publication"
+    )
+    command.add_argument("--to", required=True, help="s3:// or a folder")
+    command.add_argument("--feeds", type=Path, default=Path("config/news.yaml"))
+    command.set_defaults(run=save_news)
 
     command = commands.add_parser(
         "save-answers", help="copy what the API answered from PostgreSQL to object storage"
