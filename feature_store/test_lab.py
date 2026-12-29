@@ -109,6 +109,9 @@ def test_online_store_has_the_newest_session(
     assert online.session == "2026-11-13"
     assert online.symbols == online.found == online.identical == len(SYMBOLS)
 
+    lab.main(["online", "AAA"], folder)
+    assert "known at 2026-11-13 15:00, status OUTSIDE_MAX_AGE" in capsys.readouterr().out
+
 
 def test_reports_show_only_what_was_published(folder: Path) -> None:
     values = {

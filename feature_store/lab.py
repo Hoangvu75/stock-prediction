@@ -15,6 +15,8 @@ import numpy as np
 import pandas as pd
 from feast import FeatureService, FeatureStore
 from feast.errors import FeatureServiceNotFoundException, FeatureViewNotFoundException
+from feast.online_response import OnlineResponse
+from feast.protos.feast.serving.ServingService_pb2 import FieldStatus
 
 HERE = Path(__file__).resolve().parent
 VIETNAM = ZoneInfo("Asia/Ho_Chi_Minh")
@@ -208,6 +210,14 @@ def compare(folder: Path) -> None:
     )
 
 
+def newest_value(response: OnlineResponse) -> tuple[datetime, str]:
+    """When the last feature became known, and what Feast says about its age."""
+    # Feast returns a value that is older than the ttl too: only the status tells
+    result = response.proto.results[-1]
+    moment = datetime.fromtimestamp(result.event_timestamps[0].seconds, VIETNAM)
+    return moment, FieldStatus.Name(result.statuses[0])
+
+
 def online(folder: Path, symbol: str, service_name: str) -> None:
     store = open_store(folder)
     service = store.get_feature_service(service_name)
@@ -228,7 +238,8 @@ def online(folder: Path, symbol: str, service_name: str) -> None:
             [(name, "empty" if value is None else f"{value:.6f}") for name, value in values.items()]
         )
     )
-    print(f"\n{milliseconds:.1f} milliseconds")
+    known_at, status = newest_value(response)
+    print(f"\nknown at {known_at:%Y-%m-%d %H:%M}, status {status}, {milliseconds:.1f} milliseconds")
 
 
 def report_values(store: FeatureStore) -> list[tuple[str, float, float]]:
