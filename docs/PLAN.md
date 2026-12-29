@@ -1,6 +1,6 @@
 # Stock Prediction MLOps: kế hoạch
 
-Cập nhật: 2026-12-28. Trạng thái: **đang làm Phase 6, xong 3 trên 4 phần**. Xem [bảng tiến độ](#đang-ở-đâu).
+Cập nhật: 2026-12-29. Trạng thái: **xong Phase 6, đang làm Phase 7**. Xem [bảng tiến độ](#đang-ở-đâu).
 
 ## 1. Mục tiêu
 
@@ -167,8 +167,8 @@ Mỗi phase chỉ xong khi đạt hết điều kiện ở mục "Xong khi".
 | 3. Pipeline trong cluster | Các lệnh của Phase 1 tự chạy theo lịch | ✅ 2026-12-26 |
 | 4. Serving | API trả dự đoán, đổi model bằng pull request | ✅ 2026-12-27 |
 | 5. Giám sát và train lại | Biết khi nào model xuống phong độ | ✅ 2026-12-28 |
-| **6. Hardening** | **Image có chữ ký, quyền tối thiểu, chịu được hỏng hóc** | **Đang làm, xong 3/4 phần** |
-| 7. Feast (mở rộng) | Feature store | |
+| 6. Hardening | Image có chữ ký, quyền tối thiểu, chịu được hỏng hóc | ✅ 2026-12-29 |
+| **7. Feast (mở rộng)** | **Hiểu feature store, và biết có đáng dùng không** | **Đang làm** |
 | 8. RAG (mở rộng) | Giải thích biến động bằng tin tức | |
 
 Đến phase nào thì phase đó được chia thành từng phần nhỏ, mỗi phần một pull request.
@@ -224,7 +224,7 @@ Phần data science (feature, metric, chọn model) chỉ cần nắm ý chính,
 - Cilium Gateway chạy chế độ `hostNetwork`, map port ra Windows qua `extraPortMappings` của kind. Dùng chung một Gateway, vì ở chế độ này mỗi Gateway chiếm một port. ✅
 - Vault chạy 1 replica, lưu bằng Raft. Script lo việc init, unseal và nạp secret ban đầu; unseal key và root token để ngoài Git. ✅
 - Bucket R2 cho artifact của MLflow, tạo trong repo Terraform. ✅
-- Credential của R2 lấy từ Vault, mỗi ứng dụng một token. Token admin đang dùng ở local không đưa vào cluster. ✅ Token của MLflow còn đọc được bucket khác, sẽ giới hạn ở Phase 6.
+- Credential của R2 lấy từ Vault, mỗi ứng dụng một token. Token admin đang dùng ở local không đưa vào cluster. ✅
 - **Xong khi:** xóa cluster rồi dựng lại bằng một script + Argo CD; MLflow lưu được artifact vào R2; không có secret nào trong Git. ✅
 - **Lưu ý:** Vault bị khóa (sealed) mỗi lần pod restart, tức là mỗi lần bật lại máy phải chạy script unseal. Production thường dùng auto-unseal qua KMS của cloud.
 
@@ -435,7 +435,7 @@ Ghi chú: [notes/explain.md](notes/explain.md), [notes/better-model.md](notes/be
 
 **Xong khi:** bơm dữ liệu lệch vào thì có cảnh báo, và bạn tìm ra nguyên nhân của một sự cố chỉ từ triệu chứng.
 
-### Phase 6: Hardening ← đang ở đây
+### Phase 6: Hardening ✅
 
 **Phần 1, model card.** ✅ Mỗi version trên MLflow có một trang mô tả: dùng vào việc gì, không được dùng vào việc gì, học từ dữ liệu nào, điểm bao nhiêu. Phần chữ do người viết, số liệu do `train` tự điền.
 
@@ -443,11 +443,11 @@ Ghi chú: [notes/model-card.md](notes/model-card.md).
 
 **Phần 2, chỉ chạy image có chữ ký.** ✅ CI ký mọi image nó build từ `main`. Kyverno từ chối image của project mà không có chữ ký đó. Nhờ vậy số dự đoán luôn đến từ code đã qua review và test, không phải từ một image build trên máy ai đó.
 
-**Phần 3, quyền tối thiểu.**
+**Phần 3, quyền tối thiểu.** ✅
 
-- ✅ Luật mạng: database, MLflow, Vault, API và model server chỉ nhận kết nối từ những nơi cần dùng chúng. Người dùng máy này vẫn mở được trang MLflow, nên `champion` vẫn có thể bị đổi tay; khi đó pipeline dừng lại thay vì gửi đi số sai.
-- Giới hạn lại token R2 của MLflow, chỉ còn bucket của nó.
-- Thay deploy key của pipeline hằng tuần. GitHub coi nó ngang quyền admin, nên nó vẫn thêm được commit vào `main`; hiện chỉ chặn được việc xóa và ghi đè. Cách sửa: dùng luôn GitHub App của Phase 4, phần 6, hoặc đẩy tag sang một repo riêng.
+- Luật mạng: database, MLflow, Vault, API và model server chỉ nhận kết nối từ những nơi cần dùng chúng. Người dùng máy này vẫn mở được trang MLflow, nên `champion` vẫn có thể bị đổi tay; khi đó pipeline dừng lại thay vì gửi đi số sai.
+- Token R2 của MLflow chỉ còn mở được bucket của nó.
+- Pipeline hằng tuần đẩy tag dữ liệu bằng token của GitHub App. Token sống một giờ và không đẩy được vào `main`. Trước đó nó dùng một khóa SSH không bao giờ hết hạn, sửa được cả `main`; khóa đó đã xóa.
 
 Không làm: Vault cấp tài khoản Postgres có thời hạn. Luật mạng đã chặn người lạ tới database, còn cách đó khiến API phụ thuộc thêm vào Vault.
 
@@ -459,10 +459,13 @@ Ghi chú: [notes/failures.md](notes/failures.md).
 
 **Đến đây đã là một project hoàn chỉnh để đưa vào portfolio. Phase 7 và 8 là mở rộng.**
 
-### Phase 7: Feast
+### Phase 7: Feast ← đang ở đây
 
-- Chuyển feature sang Feast, offline là Parquet, online là Postgres.
+- Cho 18 feature chạy qua Feast trên máy, bên cạnh bản tự làm, rồi so hai bên. Cluster không đổi.
+- Học ba ý: ghép đúng thời điểm, giá trị cũ dùng được bao lâu, và mỗi model một danh sách feature.
 - **Xong khi:** kết quả giống hệt bản tự làm, và viết được một đoạn nhận xét có đáng dùng không.
+
+Ghi chú: [notes/feast.md](notes/feast.md).
 
 ### Phase 8: RAG và LLMOps
 
@@ -542,3 +545,5 @@ Ghi chú: [notes/failures.md](notes/failures.md).
 - 2026-12-28: Phase 6, luật mạng của phần 3. Pod lạ bị cả 8 đích từ chối; `daily` chạy trọn 16 bước dưới luật mới; đổi bản 903/903 lượt gọi được trả lời.
 - 2026-12-28: Phase 6, phần 4. API và model ở production chạy hai pod, và API nhớ feature của phiên mới nhất để trả lời khi mất database. Xóa thật từng pod trên cluster: chỉ gateway làm mất câu trả lời, khoảng một giây. Thử tải tìm ra hai lỗi mà test không thấy, cả hai đã sửa.
 - 2026-12-28: bài học về so sánh hai model. Chỉ đổi seed, `rank_ic` trên 4 năm tự nhảy từ 0,038 đến 0,048, nên chênh 0,002 không nói lên điều gì. Tiếp theo: pull request đổi model tự có bảng điểm, và `daily` cất dữ liệu khối ngoại mỗi tối.
+- 2026-12-29: xong Phase 6. Pipeline hằng tuần chạy thật với token một giờ: đẩy tag `data-20261229-4e8ee6c`, train version 9 và mở pull request. Khóa SSH cũ đã xóa. `daily` có thêm bước cất dữ liệu khối ngoại, 183 phiên từ 08/04/2026. Đổi bản trên cluster: 1791/1791 lượt gọi được trả lời, số dự đoán không đổi.
+- 2026-12-29: mỗi version tự nói nó cần feature nào, nên thêm hay bỏ một feature không còn làm hỏng version đang chạy. Pull request đổi model có bảng điểm từ 10 seed. Bắt đầu Phase 7: Feast cho ra đúng những con số của bản tự làm, 75.593 dòng, chênh lệch lớn nhất là 0.

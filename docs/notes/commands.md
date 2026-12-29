@@ -319,7 +319,7 @@ argo -n pipeline logs <tên> | grep gate-          # số version và bảng PAS
 | Xanh hết mà không có pull request mới | Version đó đã ở staging và production rồi. Log của `propose` nói rõ |
 | `gate` đỏ | Không gấp, `champion` cũ vẫn chạy. Tra dòng `FAIL` ở [mục 3](#3-ra-model-mới) |
 | `propose` đỏ | GitHub không trả lời, hoặc key của GitHub App sai. Model đã có sẵn, nên chỉ cần đưa lên bằng [mục 3](#3-ra-model-mới) |
-| `snapshot` đỏ | `Permission denied (publickey)`: deploy key trên GitHub bị xóa hoặc sai. `Access Denied`: token R2 của pipeline thiếu bucket `stock-prediction-dvc` |
+| `snapshot` đỏ | GitHub từ chối: key của GitHub App sai, hoặc App bị gỡ khỏi repo. `Access Denied`: token R2 của pipeline thiếu bucket `stock-prediction-dvc` |
 | Bước khác đỏ | Như bảng ở [mục 8](#8-pipeline-hằng-ngày). Bước `prepare` gồm cả `validate` |
 
 **Không chờ được đến thứ Bảy?** Chạy ngay, khoảng hai đến năm phút. Nó làm y như thứ Bảy, kể cả gate và pull request. Khi nào mới nên làm vậy: [bảng này](weekly-pipeline.md#khi-nào-train-ngay-không-chờ-thứ-bảy).
@@ -1223,6 +1223,72 @@ Câu hỏi:
 - a. `features` chỉ so bảng với code, và cả hai đều là 17 cột. Chỉ `predict` mới cầm tới model, nên chỉ nó biết model cần 18.
 - b. Học 17. Bảng vẫn có 18: 17 cột cho version mới, cộng `day_of_week` cho version 8.
 - c. Khi không còn version nào cần nó, kể cả version giữ lại để quay về. Xóa sớm thì prod vẫn chạy, nhưng hôm phải quay về version 8 thì nó không chạy được nữa.
+
+</details>
+
+**Bài 25. Cho feature chạy qua Feast.** Đọc [feast.md](feast.md) trước. Bài này chỉ chạy trên máy bạn, không đụng tới cluster hay R2.
+
+```sh
+git pull && uv run dvc checkout
+cd feature_store
+mkdir -p ~/.venvs/feature-store && ln -sfn ~/.venvs/feature-store .venv && uv sync
+```
+
+1. Khai báo feature với Feast, rồi mở trang web của nó ở <http://localhost:8888>. Xem mục **Feature Views** và **Feature Services**, sau đó bấm `Ctrl+C` để tắt.
+
+   ```sh
+   uv run lab.py prepare
+   uv run feast apply
+   uv run feast ui --host 127.0.0.1
+   ```
+
+2. Công ty công bố báo cáo quý 3 ngày 28/10. Trước khi chạy, thử đoán: tối 27/10 mỗi cột ghi số nào?
+
+   ```sh
+   uv run lab.py reports
+   ```
+
+3. Chép giá trị mới nhất sang online store, so với bản tự làm, rồi hỏi BSR như API sẽ hỏi:
+
+   ```sh
+   uv run feast materialize 2026-12-20T00:00:00 2026-12-30T00:00:00
+   uv run lab.py compare
+   uv run lab.py online BSR
+   ```
+
+4. Giả vờ chạy bù tuần trước, rồi hỏi lại:
+
+   ```sh
+   uv run feast materialize 2026-12-14T00:00:00 2026-12-19T00:00:00
+   uv run lab.py online BSR
+   uv run lab.py compare
+   ```
+
+5. Chạy lại lệnh `materialize` của bước 3. Sau đó mở `definitions.py`, đổi `days=14` thành `days=1`, lưu lại và chạy:
+
+   ```sh
+   uv run feast apply
+   uv run lab.py compare
+   uv run lab.py online BSR
+   ```
+
+6. Dọn dẹp: `git restore definitions.py && cd ..`
+
+Các lệnh `feast` in ra khá nhiều dòng `DeprecationWarning`, cứ bỏ qua.
+
+Câu hỏi:
+
+- a. Ở bước 4, có lỗi nào hiện ra không? Nhìn vào đâu để biết số đã cũ?
+- b. Ở bước 5, `compare` và `online` xử lý giá trị quá hạn khác nhau thế nào?
+- c. Nếu bạn là MLOps của project này, bạn có chuyển sang Feast không? Vì sao?
+
+Đạt khi: bước 3 báo `largest difference 0` và 33 mã giống hệt, và bạn có câu trả lời của riêng mình cho câu c.
+
+<details><summary>Đáp án</summary>
+
+- a. Không có lỗi nào. Chỉ dòng `known at` cho biết số là của 18/12, và `compare` báo 0 trên 33 mã giống. Trạng thái vẫn là `PRESENT` nếu bạn làm trước 01/01/2027; sau đó thì số này đã quá 14 ngày.
+- b. Lúc ghép dữ liệu để train, giá trị quá hạn thành ô trống: 31 dòng còn 0. Lúc API hỏi thì con số vẫn trả về, chỉ có trạng thái đổi thành `OUTSIDE_MAX_AGE`.
+- c. Không có đáp án duy nhất. Lý do tốt là lý do nói tới nhu cầu: có mấy nhóm dùng chung, dữ liệu có đến vào nhiều giờ khác nhau không, ai sẽ nuôi hệ thống đó. "Vì công ty lớn dùng" không phải là lý do.
 
 </details>
 
