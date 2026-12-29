@@ -27,6 +27,7 @@ dependencies = [
 
 [project.scripts]
 stock-prediction = "stock_prediction.cli:main"
+explain-moves = "stock_prediction.moves.command:main"
 
 [dependency-groups]
 dvc = ["dvc[s3]>=3.67.1"]

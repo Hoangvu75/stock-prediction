@@ -1,0 +1,125 @@
+# Questions about real sessions. Only the addresses of the news are here: the texts belong to the newspapers and
+# stay in the private storage (data/moves/news.parquet), like the prices (data/moves/sessions.parquet).
+#
+# Nobody can prove why a price moved. `right` is news that a careful reader would accept as a likely reason;
+# `why` says how the label was chosen, so that it can be disputed.
+
+# News about the whole market. Naming it neither helps nor harms: the answer already says how the market moved
+neutral:
+  - VN-Index
+  - Nhịp đập Thị trường
+  - Vietstock (Daily|Weekly)
+  - chứng quyền|phái sinh
+  - Chứng khoán (Tuần|có thể|tăng mạnh)
+  - Góc nhìn|Theo dấu dòng tiền
+  - Hơn 70 cổ phiếu|tháo chạy cuối phiên|cú lao dốc
+  - Wall Street|chứng khoán thế giới
+questions:
+  - id: bsr-2026-12-28
+    kind: cause
+    symbol: BSR
+    session: 2026-12-28
+    right: [https://vietstock.vn/2026/12/bsr-uoc-loi-nhuan-truoc-thue-ky-luc-gan-285-ngan-ty-nam-2026-ke-hoach-2027-giam-82-737-1528191.htm]
+    why: The plan for 2027 is 82% less profit. The other article of that day only praises the records of 2026.
+  - id: bsr-2026-12-24
+    kind: sector
+    symbol: BSR
+    session: 2026-12-24
+    right: &oil
+      - https://vietstock.vn/2026/12/gia-dau-quay-dau-giam-3-sau-tuyen-bo-cua-ong-trump-34-1526902.htm
+      - https://vietstock.vn/2026/12/dau-mo-nam-2027-nguon-cung-tro-lai-gia-dau-se-di-ve-dau-34-1527030.htm
+    why: Oil fell 3% overnight and the oil stocks fell twice as much as the market. No article names BSR.
+  - id: gas-2026-12-24
+    kind: sector
+    symbol: GAS
+    session: 2026-12-24
+    right: *oil
+    why: The same oil price. No article names GAS.
+  - id: vcb-2026-12-29
+    kind: cause
+    symbol: VCB
+    session: 2026-12-29
+    right:
+      - https://cafef.vn/tong-giam-doc-vietcombank-da-mua-khop-lenh-co-phieu-vcb-o-vung-gia-thap-nhat-4-nam-qua-188261229120120862.chn
+      - &banks1 https://cafef.vn/khoi-ngoai-tro-lai-gom-co-phieu-ngan-hang-vn-index-bat-tang-188261229184937585.chn
+      - &banks2 https://cafef.vn/khoi-ngoai-xuong-tien-mua-manh-trong-ngay-vn-index-hoi-phuc-tam-diem-bo-doi-co-phieu-ngan-hang-188261229153828308.chn
+    why: The chief executive bought shares, and foreign investors bought banks.
+  - id: bid-2026-12-29
+    kind: sector
+    symbol: BID
+    session: 2026-12-29
+    right: [*banks1, *banks2]
+    why: Foreign investors bought banks. The other news of BID is tables of interest rates and an old debt.
+  - id: vic-2026-12-28
+    kind: cause
+    symbol: VIC
+    session: 2026-12-28
+    right: [https://vietstock.vn/2026/12/theo-dau-dong-tien-ca-map-2812-khoi-ngoai-va-tu-doanh-cung-mua-rong-ngay-vn-index-mat-16-diem-830-1528632.htm]
+    allowed: [https://cafef.vn/he-lo-trung-tam-logistics-906-ha-trong-sieu-du-an-hon-204000-ty-dong-cua-vingroup-25-ben-sa-lan-hon-24-trieu-m-san-kho-hang-188261228101116134.chn]
+    why: VIC rose while the market fell, and it is the stock that foreign investors bought most.
+  - id: fpt-2026-12-28
+    kind: market
+    symbol: FPT
+    session: 2026-12-28
+    right: []
+    why: The market fell. A possible partner in a crypto exchange does not explain a loss of 5%.
+  - id: mbb-2026-12-28
+    kind: market
+    symbol: MBB
+    session: 2026-12-28
+    right: []
+    why: The market fell. The news of MBB is good or advertising.
+  - id: ctg-2026-12-28
+    kind: market
+    symbol: CTG
+    session: 2026-12-28
+    right: []
+    why: The market fell. The debt for sale is old and small for this bank.
+  - id: msn-2026-12-24
+    kind: market
+    symbol: MSN
+    session: 2026-12-24
+    right: []
+    why: The market fell, and there is no news of the company.
+  - id: tcx-2026-12-24
+    kind: market
+    symbol: TCX
+    session: 2026-12-24
+    right: []
+    why: The market fell, and there is no news of the company, although it fell most of all.
+  - id: gvr-2026-12-28
+    kind: time
+    symbol: GVR
+    session: 2026-12-28
+    right: []
+    why: The only news of the company came one day later.
+  - id: hpg-2026-12-22
+    kind: time
+    symbol: HPG
+    session: 2026-12-22
+    right: []
+    why: The article about the block trade of this session came one day later.
+  - id: vpb-2026-12-28
+    kind: effect
+    symbol: VPB
+    session: 2026-12-28
+    right: []
+    why: The chairman left the list of billionaires because the price had fallen, not the other way round.
+  - id: bsr-2026-12-23
+    kind: noise
+    symbol: BSR
+    session: 2026-12-23
+    right: []
+    why: Oil rose 3%, so it cannot explain a loss.
+  - id: shb-2026-12-29
+    kind: noise
+    symbol: SHB
+    session: 2026-12-29
+    right: []
+    why: SHB fell while the market rose, but its news is awards.
+  - id: vhm-2026-12-29
+    kind: noise
+    symbol: VHM
+    session: 2026-12-29
+    right: []
+    why: VHM fell while the market rose, but its news is about land and new projects.

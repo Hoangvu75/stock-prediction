@@ -1,0 +1,35 @@
+# How the news calls each stock that has been in VN30. `names` are matched as whole words next to the symbol itself;
+# `business` helps to find news about the industry that names no company.
+ACB: {names: [Ngân hàng Á Châu], business: ngân hàng}
+BID: {names: [BIDV], business: ngân hàng}
+BSR: {names: [Lọc hóa dầu Bình Sơn, Lọc Hóa dầu Việt Nam, Lọc dầu Dung Quất], business: "lọc dầu, bán xăng dầu"}
+CTG: {names: [VietinBank, Vietinbank], business: ngân hàng}
+DGC: {names: [Hóa chất Đức Giang], business: "hóa chất, phốt pho"}
+FPT: {names: [], business: "phần mềm, viễn thông"}
+GAS: {names: [PV GAS, PV Gas], business: "khí đốt, dầu khí"}
+GVR: {names: [Tập đoàn Công nghiệp Cao su], business: "cao su, khu công nghiệp"}
+HDB: {names: [HDBank], business: ngân hàng}
+HPG: {names: [Hòa Phát], business: sản xuất thép}
+LPB: {names: [LPBank], business: ngân hàng}
+MBB: {names: [MB, MBBank, MB Bank], business: ngân hàng}
+MCH: {names: [Masan Consumer], business: hàng tiêu dùng}
+MSN: {names: [Masan], business: "hàng tiêu dùng, bán lẻ, khoáng sản"}
+MWG: {names: [Thế Giới Di Động, Thế giới Di động], business: "bán lẻ điện thoại, điện máy, bách hóa"}
+PLX: {names: [Petrolimex], business: bán xăng dầu}
+SAB: {names: [Sabeco], business: sản xuất bia}
+SHB: {names: [], business: ngân hàng}
+SSB: {names: [SeABank], business: ngân hàng}
+SSI: {names: [], business: công ty chứng khoán}
+STB: {names: [Sacombank, SACOMBANK], business: ngân hàng}
+TCB: {names: [Techcombank], business: ngân hàng}
+TCX: {names: [TCBS], business: công ty chứng khoán}
+TPB: {names: [TPBank], business: ngân hàng}
+VCB: {names: [Vietcombank], business: ngân hàng}
+VHM: {names: [Vinhomes], business: bất động sản nhà ở}
+VIB: {names: [], business: ngân hàng}
+VIC: {names: [Vingroup], business: "bất động sản, ô tô điện"}
+VJC: {names: [Vietjet], business: hàng không}
+VNM: {names: [Vinamilk], business: sản xuất sữa}
+VPB: {names: [VPBank], business: ngân hàng}
+VPL: {names: [Vinpearl], business: "du lịch, khách sạn"}
+VRE: {names: [Vincom Retail], business: trung tâm thương mại}
