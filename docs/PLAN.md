@@ -431,7 +431,7 @@ Ghi chú: [notes/incidents.md](notes/incidents.md).
 
 **Thêm sau: giải thích một dự đoán, và thử làm model tốt hơn.** Lệnh `explain` tách một con số thành phần của từng feature. Thử 10 cách học khác từ giá thì không cách nào hơn rõ ràng, nên giữ nguyên model.
 
-Ghi chú: [notes/explain.md](notes/explain.md), [notes/better-model.md](notes/better-model.md) và [notes/is-it-better.md](notes/is-it-better.md).
+Ghi chú: [notes/explain.md](notes/explain.md), [notes/better-model.md](notes/better-model.md), [notes/is-it-better.md](notes/is-it-better.md) và [notes/feature-change.md](notes/feature-change.md).
 
 **Xong khi:** bơm dữ liệu lệch vào thì có cảnh báo, và bạn tìm ra nguyên nhân của một sự cố chỉ từ triệu chứng.
 

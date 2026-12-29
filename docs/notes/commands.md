@@ -1170,6 +1170,62 @@ uv run stock-prediction explain --symbol VNM --session 2026-12-25
 
 </details>
 
+**Bài 23. Duyệt ba pull request đổi model.** Đọc [is-it-better.md](is-it-better.md#bảng-điểm-trong-pull-request) trước. Ba pull request này đã đóng, nhưng mô tả, bảng điểm và **Files changed** vẫn còn: [#46](https://github.com/Hoangvu75/stock-prediction/pull/46), [#47](https://github.com/Hoangvu75/stock-prediction/pull/47), [#48](https://github.com/Hoangvu75/stock-prediction/pull/48).
+
+Với mỗi cái: merge hay đóng, và vì sao?
+
+<details><summary>Đáp án</summary>
+
+1. Đóng. Trung bình lấy cả giá của hai phiên **sau**. Tối nay chưa ai biết giá đó, nên khi chạy thật feature không tính được. Test đỏ vì đúng lý do này.
+2. Đóng. Trung bình tính trên toàn bộ lịch sử, gồm cả những năm sau. Tác giả còn bỏ cột này ra khỏi đúng bốn test phát hiện được lỗi. Bảng điểm không báo gì, vì phần lợi còn nhỏ.
+3. Lý do hợp lý và điểm không đổi, nên nên bỏ `day_of_week`. Nhưng bỏ thẳng như vậy thì version đang chạy hỏng ngay tối đó: xem bài 24.
+
+</details>
+
+**Bài 24. Bỏ một feature khi model cũ vẫn đang chạy.** Đọc [feature-change.md](feature-change.md) trước. Bài này chỉ chạy trên máy bạn, không đụng tới cluster.
+
+```sh
+git pull && uv sync && uv run dvc checkout
+export MLFLOW_TRACKING_URI=http://mlflow.localhost
+```
+
+1. Mở `src/stock_prediction/features.py`, xóa dòng `"day_of_week",` trong danh sách `FEATURES`, lưu lại. Rồi chạy hai bước của pipeline:
+
+   ```sh
+   uv run stock-prediction features
+   uv run stock-prediction predict
+   ```
+
+2. Vẫn trong file đó, sửa dòng `RETIRED` thành như dưới đây, rồi chạy lại đúng hai lệnh trên:
+
+   ```python
+   RETIRED: tuple[str, ...] = ("day_of_week",)
+   ```
+
+3. Dọn dẹp. Lệnh cuối phải báo `up to date`:
+
+   ```sh
+   git restore src/stock_prediction/features.py
+   uv run stock-prediction features
+   uv run dvc status
+   ```
+
+Câu hỏi:
+
+- a. Ở bước 1, vì sao `features` vẫn xanh mà `predict` mới đỏ?
+- b. Sau bước 2, nếu train một version mới thì nó học bao nhiêu feature? Bảng feature có bao nhiêu cột feature?
+- c. Khi nào thì được xóa hẳn `day_of_week` khỏi `RETIRED`?
+
+Đạt khi: ở bước 2, BSR lại là +4,71% của version 8, và bạn trả lời được câu c.
+
+<details><summary>Đáp án</summary>
+
+- a. `features` chỉ so bảng với code, và cả hai đều là 17 cột. Chỉ `predict` mới cầm tới model, nên chỉ nó biết model cần 18.
+- b. Học 17. Bảng vẫn có 18: 17 cột cho version mới, cộng `day_of_week` cho version 8.
+- c. Khi không còn version nào cần nó, kể cả version giữ lại để quay về. Xóa sớm thì prod vẫn chạy, nhưng hôm phải quay về version 8 thì nó không chạy được nữa.
+
+</details>
+
 ## Thông báo hay gặp
 
 | Thông báo | Nghĩa là gì | Cách xử lý |
