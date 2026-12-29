@@ -20,6 +20,8 @@ from tests.conftest import DAYS, pass_gate, register_lightgbm
 
 GITOPS = "Hoangvu75/stock-prediction-gitops"
 CODE = "Hoangvu75/stock-prediction"
+# One App has one installation, but two numbers show which repository was asked for
+INSTALLATIONS = {GITOPS: 99, CODE: 98}
 STAGING = "apps/model/environments/staging.yaml"
 PROD = "apps/model/environments/prod.yaml"
 COMMIT = "mlflow.source.git.commit"
@@ -80,6 +82,7 @@ class FakeGitHub:
         self.next_pull = 1
         self.next_sha = 1
         self.installation = "installation-token-for-tests"
+        self.grants: list[dict[str, Any]] = []
         self.public_key = ""
         self.fail: dict[str, tuple[int, str]] = {}
         main = self._commit(self.files, None, "start")
@@ -141,8 +144,9 @@ class FakeGitHub:
         if key in self.fail:
             status, message = self.fail[key]
             return httpx.Response(status, json={"message": message, "documentation_url": "x"})
-        if path == f"/repos/{GITOPS}/installation" and request.method == "GET":
-            return self._installation(request)
+        for repository, number in INSTALLATIONS.items():
+            if path == f"/repos/{repository}/installation" and request.method == "GET":
+                return self._installation(request, number)
         if path.startswith("/app/installations/") and request.method == "POST":
             return self._token(request)
         if path.startswith(f"/repos/{CODE}/compare/") and request.method == "GET":
@@ -155,15 +159,18 @@ class FakeGitHub:
         header = request.headers.get("Authorization")
         return bool(header == f"Bearer {self.installation}")
 
-    def _installation(self, request: httpx.Request) -> httpx.Response:
+    def _installation(self, request: httpx.Request, number: int) -> httpx.Response:
         header = request.headers.get("Authorization", "")
         token = header.removeprefix("Bearer ")
         jwt.decode(token, self.public_key, algorithms=["RS256"])
-        return httpx.Response(200, json={"id": 99})
+        return httpx.Response(200, json={"id": number})
 
     def _token(self, request: httpx.Request) -> httpx.Response:
         payload = json.loads(request.content)
-        assert payload["repositories"] == ["stock-prediction-gitops"]
+        number = int(request.url.path.split("/")[3])
+        names = [name.split("/")[1] for name, known in INSTALLATIONS.items() if known == number]
+        assert payload["repositories"] == names
+        self.grants.append(payload)
         return httpx.Response(201, json={"token": self.installation})
 
     def _gitops(self, request: httpx.Request) -> httpx.Response:
@@ -496,6 +503,49 @@ def test_the_app_token_is_used_and_secrets_stay_out_of_errors(fake: FakeGitHub) 
 
     with pytest.raises(proposal.ProposalError) as broken:
         proposal.sign_in("123", "a broken key", transport)
+    assert "a broken key" not in str(broken.value)
+
+
+def test_each_token_is_for_one_repository_with_only_its_permissions(fake: FakeGitHub) -> None:
+    private, fake.public_key = keys()
+    transport = httpx.MockTransport(fake.handle)
+
+    assert proposal.push_token("123", private, transport) == fake.installation
+    proposal.sign_in("123", private, transport).close()
+
+    assert fake.grants == [
+        {"repositories": ["stock-prediction"], "permissions": {"contents": "write"}},
+        {
+            "repositories": ["stock-prediction-gitops"],
+            "permissions": {"contents": "write", "pull_requests": "write"},
+        },
+    ]
+
+
+@pytest.mark.parametrize(
+    "call", [f"GET /repos/{CODE}/installation", "POST /app/installations/98/access_tokens"]
+)
+def test_a_refused_push_token_keeps_secrets_out_of_the_error(fake: FakeGitHub, call: str) -> None:
+    private, fake.public_key = keys()
+    fake.fail[call] = (403, "Forbidden")
+    signed: list[str] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        signed.append(request.headers["Authorization"].removeprefix("Bearer "))
+        return fake.handle(request)
+
+    with pytest.raises(proposal.ProposalError, match="403: Forbidden") as refused:
+        proposal.push_token("123", private, httpx.MockTransport(handle))
+
+    message = str(refused.value)
+    assert signed
+    for secret in (private, "BEGIN", fake.installation, *signed):
+        assert secret not in message
+
+
+def test_a_broken_key_stays_out_of_the_push_token_error() -> None:
+    with pytest.raises(proposal.ProposalError) as broken:
+        proposal.push_token("123", "a broken key")
     assert "a broken key" not in str(broken.value)
 
 

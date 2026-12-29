@@ -20,6 +20,7 @@ from stock_prediction.data.dnse_auth import MissingCredentialsError
 from stock_prediction.data.sources import PriceSource
 from stock_prediction.evaluation import HOLDOUT_START
 from stock_prediction.features import FEATURES
+from stock_prediction.proposal import ProposalError
 from tests.conftest import CARD, Rewrite, pass_gate, register_lightgbm, served
 
 UNIVERSE = """\
@@ -1285,6 +1286,82 @@ def test_propose_dry_run_needs_no_app_credentials(
     cli.main()
 
     assert f"Version {version} passed the gate." in caplog.text
+
+
+@pytest.mark.parametrize("existed", [False, True])
+def test_push_token_writes_a_file_for_its_owner_only(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+    existed: bool,
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    output = tmp_path / "token"
+    if existed:
+        output.write_text("something longer than the new token", encoding="utf-8")
+        output.chmod(0o644)
+    monkeypatch.setenv("GITHUB_APP_ID", "123")
+    monkeypatch.setenv("GITHUB_APP_PRIVATE_KEY", "key-for-tests")
+    monkeypatch.setattr(
+        "stock_prediction.proposal.push_token", lambda app_id, key: f"token-{app_id}-{key}"
+    )
+
+    run(monkeypatch, "push-token", "--output", str(output))
+
+    assert output.read_bytes() == b"token-123-key-for-tests"
+    assert output.stat().st_mode & 0o777 == 0o600
+    printed = capsys.readouterr()
+    assert "key-for-tests" not in printed.out + printed.err + caplog.text
+
+
+@pytest.mark.parametrize(
+    ("variables", "error"),
+    [
+        ({}, "missing GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY"),
+        ({"GITHUB_APP_ID": "123"}, "missing GITHUB_APP_PRIVATE_KEY"),
+    ],
+)
+def test_push_token_without_the_app_variables_exits(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    variables: dict[str, str],
+    error: str,
+) -> None:
+    monkeypatch.delenv("GITHUB_APP_ID", raising=False)
+    monkeypatch.delenv("GITHUB_APP_PRIVATE_KEY", raising=False)
+    for name, value in variables.items():
+        monkeypatch.setenv(name, value)
+
+    with pytest.raises(SystemExit) as exit_info:
+        run(monkeypatch, "push-token", "--output", str(tmp_path / "token"))
+
+    assert exit_info.value.code == 1
+    assert [record.getMessage() for record in caplog.records] == [error]
+    assert not (tmp_path / "token").exists()
+
+
+@pytest.mark.parametrize("error", [ProposalError("refused"), httpx.ConnectError("refused")])
+def test_push_token_that_github_refuses_exits(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    error: Exception,
+) -> None:
+    def refuse(_app_id: str, _private_key: str) -> str:
+        raise error
+
+    monkeypatch.setenv("GITHUB_APP_ID", "123")
+    monkeypatch.setenv("GITHUB_APP_PRIVATE_KEY", "key-for-tests")
+    monkeypatch.setattr("stock_prediction.proposal.push_token", refuse)
+
+    with pytest.raises(SystemExit) as exit_info:
+        run(monkeypatch, "push-token", "--output", str(tmp_path / "token"))
+
+    assert exit_info.value.code == 1
+    assert [record.getMessage() for record in caplog.records] == ["refused"]
+    assert not (tmp_path / "token").exists()
 
 
 UNIVERSE_DRIFT = """\

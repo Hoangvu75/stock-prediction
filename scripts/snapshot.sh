@@ -26,7 +26,19 @@ git tag --force "$tag" >/dev/null
 
 # In this order: a tag without its data would be of no use
 dvc push
-git push "${GIT_PUSH_URL:-origin}" "refs/tags/$tag"
+if [[ -n ${GITHUB_APP_ID:-} ]]; then
+  # Only now, because the token lives one hour and a long upload could outlive it
+  token_file=$(mktemp)
+  trap 'rm -f "$token_file"' EXIT
+  stock-prediction push-token --output "$token_file"
+  # Git runs the helper, which reads the file: the token is in no argument, URL or configuration
+  helper='!f() { if [ "$1" = get ]; then echo username=x-access-token; echo "password=$(cat "$TOKEN_FILE")"; fi; }; f'
+  TOKEN_FILE=$token_file GIT_TERMINAL_PROMPT=0 \
+    git -c credential.helper= -c credential.helper="$helper" \
+    push "${GIT_PUSH_URL:-origin}" "refs/tags/$tag"
+else
+  git push "${GIT_PUSH_URL:-origin}" "refs/tags/$tag"
+fi
 
 printf %s "$commit" >"$1"
 echo "$tag is commit $commit"

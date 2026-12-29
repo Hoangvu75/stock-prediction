@@ -364,6 +364,40 @@ def _latest(args: argparse.Namespace, day: date | None = None) -> pd.DataFrame:
     return latest
 
 
+def _app_credentials() -> tuple[str, str]:
+    app_id = os.environ.get("GITHUB_APP_ID", "")
+    private_key = os.environ.get("GITHUB_APP_PRIVATE_KEY", "")
+    missing = [
+        name
+        for name, value in (
+            ("GITHUB_APP_ID", app_id),
+            ("GITHUB_APP_PRIVATE_KEY", private_key),
+        )
+        if not value
+    ]
+    if missing:
+        logger.error("missing %s", " and ".join(missing))
+        raise SystemExit(1)
+    return app_id, private_key
+
+
+def push_token(args: argparse.Namespace) -> None:
+    from stock_prediction.proposal import ProposalError
+    from stock_prediction.proposal import push_token as ask_token
+
+    app_id, private_key = _app_credentials()
+    try:
+        token = ask_token(app_id, private_key)
+    except (ProposalError, httpx.HTTPError) as error:
+        logger.error("%s", error)
+        raise SystemExit(1) from None
+    # An existing file would keep its mode, and whoever has it open could read the token
+    args.output.unlink(missing_ok=True)
+    descriptor = os.open(args.output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with open(descriptor, "w", encoding="utf-8") as file:
+        file.write(token)
+
+
 def propose(args: argparse.Namespace) -> None:
     from stock_prediction.proposal import ProposalError, review, sign_in
     from stock_prediction.proposal import propose as open_pull
@@ -377,26 +411,13 @@ def propose(args: argparse.Namespace) -> None:
     if champion_or_none() == args.version:
         logger.info("version %d is the champion already", args.version)
         return
-    app_id = os.environ.get("GITHUB_APP_ID", "")
-    private_key = os.environ.get("GITHUB_APP_PRIVATE_KEY", "")
-    if not args.dry_run:
-        missing = [
-            name
-            for name, value in (
-                ("GITHUB_APP_ID", app_id),
-                ("GITHUB_APP_PRIVATE_KEY", private_key),
-            )
-            if not value
-        ]
-        if missing:
-            logger.error("missing %s", " and ".join(missing))
-            raise SystemExit(1)
+    credentials = None if args.dry_run else _app_credentials()
     text = review(args.version, _latest(args))
-    if args.dry_run:
+    if credentials is None:
         logger.info("%s", text)
         return
     try:
-        with sign_in(app_id, private_key) as github:
+        with sign_in(*credentials) as github:
             url = open_pull(github, args.version, text)
     except (ProposalError, httpx.HTTPError) as error:
         logger.error("%s", error)
@@ -857,6 +878,12 @@ def build_parser() -> argparse.ArgumentParser:
     command.add_argument("--universe", type=Path, default=Path("config/universe.yaml"))
     command.add_argument("--dry-run", action="store_true", help="log the review and stop")
     command.set_defaults(run=propose)
+
+    command = commands.add_parser(
+        "push-token", help="a token of one hour that may push to this repository"
+    )
+    command.add_argument("--output", type=Path, required=True, metavar="FILE")
+    command.set_defaults(run=push_token)
 
     command = commands.add_parser("smoke-test", help="check a version that staging just deployed")
     command.add_argument("--version", type=int, required=True)
