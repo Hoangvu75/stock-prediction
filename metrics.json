@@ -1,21 +1,21 @@
 {
   "zero": {
-    "mae": 0.033475,
+    "mae": 0.033474,
     "rank_ic": 0.0
   },
   "historical_mean": {
     "mae": 0.033642,
     "direction": 0.512952,
-    "rank_ic": 0.024558
+    "rank_ic": 0.02455
   },
   "ridge": {
-    "mae": 0.033652,
-    "direction": 0.512118,
-    "rank_ic": 0.017815
+    "mae": 0.033651,
+    "direction": 0.512018,
+    "rank_ic": 0.017698
   },
   "lightgbm": {
-    "mae": 0.033694,
-    "direction": 0.507645,
-    "rank_ic": 0.041709
+    "mae": 0.033674,
+    "direction": 0.509814,
+    "rank_ic": 0.039822
   }
 }

@@ -7,22 +7,18 @@ stages:
       hash: md5
       md5: 09f757336948208da28cda5253969371
       size: 571
-      isexec: true
     - path: config/universe.yaml
       hash: md5
       md5: b2f601a351609dd5379edcea11aef23a
       size: 653
-      isexec: true
     - path: data/raw/prices_dnse.parquet
       hash: md5
-      md5: d41bc2beca303f301439276f3ed528d7
-      size: 1335652
-      isexec: true
+      md5: 7dc4e521848103ac2f3f90f12d607636
+      size: 1333517
     - path: src/stock_prediction/cli.py
       hash: md5
       md5: b56eeb74b34166abe74a1efa4722d8bf
       size: 44602
-      isexec: true
     - path: src/stock_prediction/data
       hash: md5
       md5: 87a2bb2392579863c83fa2b4e8b3df0a.dir
@@ -32,115 +28,94 @@ stages:
       hash: md5
       md5: 51bd37ee59e682876b69b35eb590c69a
       size: 733
-      isexec: true
     - path: src/stock_prediction/universe.py
       hash: md5
       md5: e8477e028c08bd73bc61a1af2f01039c
       size: 2237
-      isexec: true
     - path: uv.lock
       hash: md5
       md5: 3f0de00bf0155a14597426d364a97790
       size: 309675
-      isexec: true
     outs:
     - path: data/validated/prices.parquet
       hash: md5
-      md5: 9360da92909e4791408790470967a0ac
-      size: 1335655
-      isexec: true
+      md5: 1345b5b14a68e97ab58c8f9513554807
+      size: 1333520
   features:
     cmd: stock-prediction features
     deps:
     - path: data/validated/prices.parquet
       hash: md5
-      md5: 9360da92909e4791408790470967a0ac
-      size: 1335655
-      isexec: true
+      md5: 1345b5b14a68e97ab58c8f9513554807
+      size: 1333520
     - path: src/stock_prediction/cli.py
       hash: md5
       md5: b56eeb74b34166abe74a1efa4722d8bf
       size: 44602
-      isexec: true
     - path: src/stock_prediction/data/calendar.py
       hash: md5
       md5: 51263d448502b6f2f2253ce2ac7ab06e
       size: 1273
-      isexec: true
     - path: src/stock_prediction/features.py
       hash: md5
       md5: 8cab0907edf914cd0183240c2bd8059c
       size: 4050
-      isexec: true
     - path: src/stock_prediction/target.py
       hash: md5
       md5: 38ddcfe0bdc853dbf74829cc1457ac8a
       size: 679
-      isexec: true
     - path: uv.lock
       hash: md5
       md5: 3f0de00bf0155a14597426d364a97790
       size: 309675
-      isexec: true
     outs:
     - path: data/features/features.parquet
       hash: md5
-      md5: 603208381583ab0791d6806208f1aa72
-      size: 9233081
-      isexec: true
+      md5: 67d9d11da4338913d1a4fa465358a864
+      size: 9315542
     - path: data/features/target.parquet
       hash: md5
-      md5: 0b7738dfb9e9d008a47766cc406c7c35
-      size: 706235
-      isexec: true
+      md5: c55e7d6cb37c7afc0ea37bcf22f5e3db
+      size: 706828
   evaluate:
     cmd: stock-prediction evaluate
     deps:
     - path: data/features/features.parquet
       hash: md5
-      md5: 603208381583ab0791d6806208f1aa72
-      size: 9233081
-      isexec: true
+      md5: 67d9d11da4338913d1a4fa465358a864
+      size: 9315542
     - path: data/features/target.parquet
       hash: md5
-      md5: 0b7738dfb9e9d008a47766cc406c7c35
-      size: 706235
-      isexec: true
+      md5: c55e7d6cb37c7afc0ea37bcf22f5e3db
+      size: 706828
     - path: src/stock_prediction/cli.py
       hash: md5
       md5: b56eeb74b34166abe74a1efa4722d8bf
       size: 44602
-      isexec: true
     - path: src/stock_prediction/evaluation.py
       hash: md5
       md5: 80751bf0bb189a6415289478005aa08a
       size: 5172
-      isexec: true
     - path: src/stock_prediction/features.py
       hash: md5
       md5: 8cab0907edf914cd0183240c2bd8059c
       size: 4050
-      isexec: true
     - path: src/stock_prediction/models.py
       hash: md5
       md5: 0e3467a0421f4748a04c973457fd4d30
       size: 3378
-      isexec: true
     - path: src/stock_prediction/target.py
       hash: md5
       md5: 38ddcfe0bdc853dbf74829cc1457ac8a
       size: 679
-      isexec: true
     - path: src/stock_prediction/tracking.py
       hash: md5
       md5: f44e11bf4989e13f22b6ac9440dd9273
       size: 3046
-      isexec: true
     - path: uv.lock
       hash: md5
       md5: 3f0de00bf0155a14597426d364a97790
       size: 309675
-      isexec: true
     params:
       params.yaml:
         lightgbm:
@@ -155,14 +130,12 @@ stages:
     outs:
     - path: data/evaluation/predictions.parquet
       hash: md5
-      md5: c094ef698da00519e590a2c92826dffe
-      size: 987110
-      isexec: true
+      md5: 8e9ffd96233f898b30d9b6cb026def81
+      size: 971957
     - path: metrics.json
       hash: md5
-      md5: 401272a7ee7e4c59c2e8887e6d9eb069
-      size: 343
-      isexec: true
+      md5: ee14cbf00dfac4729c98e89a7c831ef4
+      size: 342
   backtest:
     cmd: stock-prediction backtest
     deps:
@@ -170,45 +143,36 @@ stages:
       hash: md5
       md5: b2f601a351609dd5379edcea11aef23a
       size: 653
-      isexec: true
     - path: data/evaluation/predictions.parquet
       hash: md5
-      md5: c094ef698da00519e590a2c92826dffe
-      size: 987110
-      isexec: true
+      md5: 8e9ffd96233f898b30d9b6cb026def81
+      size: 971957
     - path: data/validated/prices.parquet
       hash: md5
-      md5: 9360da92909e4791408790470967a0ac
-      size: 1335655
-      isexec: true
+      md5: 1345b5b14a68e97ab58c8f9513554807
+      size: 1333520
     - path: src/stock_prediction/backtest.py
       hash: md5
       md5: 7df87a1616fd324e36a9563526617b0c
       size: 4522
-      isexec: true
     - path: src/stock_prediction/cli.py
       hash: md5
       md5: b56eeb74b34166abe74a1efa4722d8bf
       size: 44602
-      isexec: true
     - path: src/stock_prediction/target.py
       hash: md5
       md5: 38ddcfe0bdc853dbf74829cc1457ac8a
       size: 679
-      isexec: true
     - path: src/stock_prediction/universe.py
       hash: md5
       md5: e8477e028c08bd73bc61a1af2f01039c
       size: 2237
-      isexec: true
     - path: uv.lock
       hash: md5
       md5: 3f0de00bf0155a14597426d364a97790
       size: 309675
-      isexec: true
     outs:
     - path: backtest.json
       hash: md5
-      md5: 8fc032566d8e31cd9258c93623cf4383
-      size: 543
-      isexec: true
+      md5: 9f2df5a7a188e430312395c9465d02e4
+      size: 544
