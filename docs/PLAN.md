@@ -1,6 +1,6 @@
 # Stock Prediction MLOps: kế hoạch
 
-Cập nhật: 2026-12-29. Trạng thái: **xong Phase 7, còn Phase 8**. Xem [bảng tiến độ](#đang-ở-đâu).
+Cập nhật: 2026-12-29. Trạng thái: **đang làm Phase 8**. Xem [bảng tiến độ](#đang-ở-đâu).
 
 ## 1. Mục tiêu
 
@@ -94,7 +94,7 @@ Phiên bản được kiểm tra ngày 2026-12-23; khi cài sẽ pin version c�
 | GitOps | Argo CD | Chuẩn phổ biến, app-of-apps |
 | CI | GitHub Actions + GHCR | Không phải tự vận hành |
 | Object storage | Cloudflare R2 | Dịch vụ có sẵn, cùng API với S3, miễn phí đến 10GB. Được và mất ở mục dưới |
-| Database | PostgreSQL qua CloudNativePG | Một operator lo cả MLflow, log dự đoán và pgvector |
+| Database | PostgreSQL qua CloudNativePG | Một operator lo cả MLflow và log dự đoán |
 | Kiểm tra dữ liệu | Pandera | Gọn hơn Great Expectations, viết như code test |
 | Version dữ liệu | DVC, remote là Cloudflare R2 | Nhiều doanh nghiệp yêu cầu; giá điều chỉnh đổi ngược về quá khứ nên thực sự cần. Cách dùng ở mục dưới |
 | Điều phối | Argo Workflows | Native K8s, cùng hệ với Argo CD |
@@ -132,7 +132,7 @@ DVC, artifact của MLflow, giá và feature hằng ngày, backup Postgres đề
 | Công cụ | Khi nào thêm |
 |---|---|
 | Feast | Phase 7, sau khi đã tự làm phần feature và hiểu nó giải quyết gì |
-| pgvector, Ollama | Phase 8 (RAG) |
+| Ollama | Phase 8 (RAG) |
 | Kafka, Flink | Chỉ khi chuyển sang dữ liệu trong phiên. Dữ liệu ngày không cần |
 | Terraform cho cluster | Khi đưa lên cloud (trước đó chỉ dùng cho bucket R2 và cấu hình Vault) |
 
@@ -142,6 +142,7 @@ DVC, artifact của MLflow, giá và feature hằng ngày, backup Postgres đề
 - **Airflow, Prefect, Dagster, Kubeflow Pipelines:** trùng vai trò với Argo Workflows.
 - **Seldon, BentoML, Ray Serve:** trùng vai trò với KServe.
 - **Langfuse:** kéo theo nhiều thành phần nặng; MLflow có sẵn tracing cho LLM.
+- **pgvector hay vector database khác:** mỗi phiên chỉ có vài trăm tin, so trực tiếp với tất cả là đủ nhanh.
 
 ## 5. Tài nguyên máy
 
@@ -151,7 +152,7 @@ i5-12400F (6 nhân/12 luồng), 32GB RAM, RTX 4070 SUPER, ổ C trống khoảng
 - Dữ liệu Docker đã nằm sẵn ở ổ D và đã dọn sạch ngày 2026-12-23. Distro Ubuntu của WSL vẫn nằm ở ổ C, nên không để dữ liệu lớn trong đó.
 - Đo thực tế: kind + Cilium + cert-manager + KServe dùng khoảng 2GB. Ước tính toàn bộ stack 9-12GB, thêm khoảng 2GB lúc train; sẽ đo lại sau mỗi phase.
 - Môi trường làm việc là WSL (Ubuntu). Code nằm ở `/mnt/d`, còn `.venv` là symlink tới `~/.venvs/stock-prediction` để chạy nhanh hơn.
-- LightGBM chạy tốt trên CPU. GPU để dành cho LLM ở Phase 8, chạy bằng Ollama trên Windows để khỏi phải đưa GPU vào kind.
+- LightGBM chạy tốt trên CPU. GPU để dành cho LLM ở Phase 8, chạy bằng Ollama trong một container cạnh cluster để khỏi phải đưa GPU vào kind.
 
 ## 6. Các phase
 
@@ -169,7 +170,7 @@ Mỗi phase chỉ xong khi đạt hết điều kiện ở mục "Xong khi".
 | 5. Giám sát và train lại | Biết khi nào model xuống phong độ | ✅ 2026-12-28 |
 | 6. Hardening | Image có chữ ký, quyền tối thiểu, chịu được hỏng hóc | ✅ 2026-12-29 |
 | 7. Feast (mở rộng) | Hiểu feature store, và biết có đáng dùng không | ✅ 2026-12-29 |
-| **8. RAG (mở rộng)** | **Giải thích biến động bằng tin tức** | **Tiếp theo** |
+| **8. RAG (mở rộng)** | **Giải thích biến động bằng tin tức** | **Đang làm** |
 
 Đến phase nào thì phase đó được chia thành từng phần nhỏ, mỗi phần một pull request.
 
@@ -469,12 +470,21 @@ Ghi chú: [notes/failures.md](notes/failures.md).
 
 Ghi chú: [notes/feast.md](notes/feast.md).
 
-### Phase 8: RAG và LLMOps ← tiếp theo
+### Phase 8: RAG và LLMOps ← đang làm
 
-- Thu thập tin tức/báo cáo tài chính, lưu vector bằng pgvector.
-- API trả lời "vì sao mã X biến động", có trích nguồn. LLM giải thích, không dự đoán giá.
-- Trace và đánh giá bằng MLflow, bộ câu hỏi eval chạy trong CI.
-- **Xong khi:** câu trả lời có nguồn đúng, prompt làm giảm điểm eval thì CI chặn.
+Hỏi "vì sao mã X biến động", nhận câu trả lời lấy từ tin tức, có nguồn. LLM giải thích, không dự đoán giá.
+
+| Phần | Nội dung | Trạng thái |
+|---|---|---|
+| 1. Tin tức | Lưu tin từ RSS mỗi giờ vào R2 | ✅ |
+| 2. Bộ đề | 36 câu hỏi có đáp án, và cách chấm | ✅ |
+| 3. LLM trả lời | Hai model thi trên bộ đề, chọn theo điểm | ✅ |
+| 4. CI chặn | Pull request làm giảm điểm thì không qua | ✅ |
+| 5. Vận hành | Lưu vết từng câu trả lời, cảnh báo khi tin cũ | Đang làm |
+
+**Xong khi:** câu trả lời có nguồn đúng, và prompt làm giảm điểm thì CI chặn.
+
+Ghi chú: [notes/llm-explanations.md](notes/llm-explanations.md).
 
 ## 7. Rủi ro
 
@@ -550,3 +560,4 @@ Ghi chú: [notes/feast.md](notes/feast.md).
 - 2026-12-29: xong Phase 6. Pipeline hằng tuần chạy thật với token một giờ: đẩy tag `data-20261229-4e8ee6c`, train version 9 và mở pull request. Khóa SSH cũ đã xóa. `daily` có thêm bước cất dữ liệu khối ngoại, 183 phiên từ 08/04/2026. Đổi bản trên cluster: 1791/1791 lượt gọi được trả lời, số dự đoán không đổi.
 - 2026-12-29: mỗi version tự nói nó cần feature nào, nên thêm hay bỏ một feature không còn làm hỏng version đang chạy. Pull request đổi model có bảng điểm từ 10 seed. Bắt đầu Phase 7: Feast cho ra đúng những con số của bản tự làm, 75.593 dòng, chênh lệch lớn nhất là 0.
 - 2026-12-29: xong Phase 7. Quyết định giữ feature store tự làm, không chuyển sang Feast. Version 9 lên production, học dữ liệu đến 22/12.
+- 2026-12-29: bắt đầu Phase 8. Tin tức được lưu mỗi giờ. Bộ đề 36 câu có trước khi có LLM; với cùng một model, đổi prompt đưa điểm từ 23 lên 34. CI đã chặn một prompt cố tình làm tệ đi. Bỏ pgvector vì mỗi phiên chỉ có vài trăm tin.
