@@ -25,8 +25,8 @@ stages:
       size: 10558
     - path: moves/prompt.txt
       hash: md5
-      md5: 905522f6d9db12f9c1d8744bdecacd72
-      size: 1502
+      md5: 9e43170e0b51a181108883efa174d5fa
+      size: 426
     - path: moves/real.yaml
       hash: md5
       md5: a68a2790375c5df61b021dfcdb1f3eda
@@ -54,5 +54,5 @@ stages:
     outs:
     - path: moves/report.json
       hash: md5
-      md5: 58efeb31b293c4e69c53c9a5d7a779f4
-      size: 819
+      md5: c95ca8d612aa059857dd15f731a7dd65
+      size: 1067

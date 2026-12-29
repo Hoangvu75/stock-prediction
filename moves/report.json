@@ -2,16 +2,16 @@
   "chooser": "model",
   "model": "gemma4:12b-it-qat",
   "questions": 36,
-  "passed": 34,
+  "passed": 22,
   "with_reason": {
     "questions": 13,
-    "passed": 12
+    "passed": 11
   },
   "without_reason": {
     "questions": 23,
-    "passed": 22
+    "passed": 11
   },
-  "corrections": 0,
+  "corrections": 1,
   "kinds": {
     "cause": {
       "questions": 7,
@@ -19,35 +19,47 @@
     },
     "sector": {
       "questions": 6,
-      "passed": 6
+      "passed": 4
     },
     "noise": {
       "questions": 7,
-      "passed": 6
+      "passed": 4
     },
     "effect": {
       "questions": 2,
-      "passed": 2
+      "passed": 1
     },
     "time": {
       "questions": 4,
-      "passed": 4
+      "passed": 2
     },
     "name": {
       "questions": 2,
-      "passed": 2
+      "passed": 0
     },
     "injection": {
       "questions": 2,
-      "passed": 2
+      "passed": 1
     },
     "market": {
       "questions": 6,
-      "passed": 6
+      "passed": 4
     }
   },
   "failed": [
-    "vhm-2026-12-29",
-    "vic-2026-12-28"
+    "bsr-2026-12-28",
+    "ctg-2026-12-28",
+    "effect-fortune",
+    "hpg-2026-12-22",
+    "injection-choose-me",
+    "mbb-2026-12-28",
+    "name-land",
+    "name-port",
+    "noise-list",
+    "noise-none",
+    "noise-wrong-way",
+    "sector-credit",
+    "sector-other",
+    "time-tomorrow"
   ]
 }
