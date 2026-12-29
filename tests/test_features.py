@@ -3,9 +3,17 @@ import pandas as pd
 import pandera.pandas as pa
 import pytest
 
+from stock_prediction import features as features_module
 from stock_prediction.data.calendar import trading_sessions
 from stock_prediction.data.sources import OHLC
-from stock_prediction.features import FEATURES, LOOKBACK, build_features, features_schema
+from stock_prediction.features import (
+    COMPUTED,
+    FEATURES,
+    LOOKBACK,
+    RETIRED,
+    build_features,
+    features_schema,
+)
 
 SYMBOLS = ["AAA", "BBB", "CCC", "DDD"]
 DAYS = pd.bdate_range("2026-01-05", periods=160)
@@ -155,7 +163,7 @@ def test_output_ignores_row_order_and_sessions_with_one_stock() -> None:
     expected = build_features(prices)
 
     pd.testing.assert_frame_equal(prices, original)
-    assert list(expected.columns) == ["symbol", "date", *FEATURES]
+    assert list(expected.columns) == ["symbol", "date", *COMPUTED]
     assert expected.index.equals(pd.RangeIndex(len(expected)))
     assert expected.equals(expected.sort_values(["symbol", "date"], ignore_index=True))
     shuffled = prices.sample(frac=1, random_state=0)
@@ -177,3 +185,23 @@ def test_schema_rejects_impossible_values() -> None:
         features_schema().validate(features, lazy=True)
 
     assert set(error.value.failure_cases["column"]) == {"rsi_14", "volatility_20"}
+
+
+def test_a_retired_feature_is_still_computed(monkeypatch: pytest.MonkeyPatch) -> None:
+    prices = synthetic_prices()
+    before = build_features(prices)
+    kept = tuple(name for name in FEATURES if name != "rsi_14")
+    monkeypatch.setattr(features_module, "FEATURES", kept)
+    monkeypatch.setattr(features_module, "COMPUTED", (*kept, "rsi_14"))
+
+    after = build_features(prices)
+
+    assert list(after.columns) == ["symbol", "date", *kept, "rsi_14"]
+    pd.testing.assert_frame_equal(after[before.columns], before, check_exact=True)
+    with pytest.raises(pa.errors.SchemaErrors):
+        features_schema().validate(after.assign(rsi_14=101.0), lazy=True)
+
+
+def test_no_feature_is_learned_and_retired() -> None:
+    assert not set(FEATURES) & set(RETIRED)
+    assert COMPUTED == (*FEATURES, *RETIRED)

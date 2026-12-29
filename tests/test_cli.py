@@ -933,6 +933,38 @@ def run(monkeypatch: pytest.MonkeyPatch, *argv: str) -> None:
     cli.main()
 
 
+@pytest.mark.usefixtures("code_state")
+def test_predict_with_a_missing_feature_exits(
+    data: pd.DataFrame,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    version = register_lightgbm(data)
+    registry.promote(version, skip_gate=True)
+    latest = data.loc[data["date"] == data["date"].max(), ["symbol", "date", *FEATURES]]
+    latest.drop(columns="day_of_week").to_parquet(tmp_path / "features.parquet")
+    (tmp_path / "universe.yaml").write_text(UNIVERSE, encoding="utf-8")
+    out = tmp_path / "out"
+
+    with pytest.raises(SystemExit) as exit_info:
+        run(
+            monkeypatch,
+            "predict",
+            "--features-dir",
+            str(tmp_path),
+            "--universe",
+            str(tmp_path / "universe.yaml"),
+            "--output-dir",
+            str(out),
+        )
+
+    assert exit_info.value.code == 1
+    errors = [record.getMessage() for record in caplog.records if record.levelname == "ERROR"]
+    assert errors == [f"version {version} needs day_of_week, which the features do not have"]
+    assert not out.exists()
+
+
 @pytest.mark.parametrize(
     ("argv", "error"),
     [

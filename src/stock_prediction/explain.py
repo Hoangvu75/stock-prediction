@@ -10,8 +10,7 @@ import numpy.typing as npt
 import pandas as pd
 from lightgbm import Booster
 
-from stock_prediction.features import FEATURES
-from stock_prediction.registry import MODEL_NAME
+from stock_prediction.registry import MODEL_NAME, columns_for
 
 # Rounding stays far below this; a larger gap means the parts are of another model
 TOLERANCE = 1e-9
@@ -43,8 +42,10 @@ def _ridge(uri: str, values: pd.DataFrame) -> Parts:
 def contributions(version: int, features: pd.DataFrame) -> pd.DataFrame:
     """Columns average, one per feature and prediction, for each row of features."""
     uri = f"models:/{MODEL_NAME}/{version}"
-    flavors = mlflow.models.get_model_info(uri).flavors
-    values = features.loc[:, list(FEATURES)]
+    info = mlflow.models.get_model_info(uri)
+    names = info.signature.inputs.input_names()
+    values = columns_for(version, features, names)
+    flavors = info.flavors
     if "lightgbm" in flavors:
         parts, prediction = _lightgbm(uri, values)
     elif "sklearn" in flavors:
@@ -57,7 +58,7 @@ def contributions(version: int, features: pd.DataFrame) -> pd.DataFrame:
             f"the parts of version {version} miss its predictions by up to {gap.max():.3g}, "
             "so they explain another model"
         )
-    shares = pd.DataFrame(parts, index=features.index, columns=["average", *FEATURES])
+    shares = pd.DataFrame(parts, index=features.index, columns=["average", *names])
     return shares.assign(prediction=prediction)
 
 

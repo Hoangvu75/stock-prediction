@@ -268,6 +268,39 @@ def test_a_trained_version_keeps_the_rows_it_learned_from(data: pd.DataFrame) ->
 
 
 @pytest.mark.usefixtures("code_state")
+def test_predict_uses_the_columns_of_the_version(
+    data: pd.DataFrame, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    version = register_lightgbm(data)
+    # A feature that new versions no longer learn from
+    monkeypatch.setattr(registry, "FEATURES", FEATURES[:-1])
+    latest = data[data["date"] == DAYS[-1]]
+    expected = registry.predict_with(version, latest)
+
+    extra = registry.predict_with(version, latest.assign(ret_3=0.1))
+    pd.testing.assert_frame_equal(extra, expected)
+    other_order = registry.predict_with(version, latest[list(reversed(latest.columns))])
+    pd.testing.assert_frame_equal(other_order, expected)
+
+
+@pytest.mark.usefixtures("code_state")
+@pytest.mark.parametrize(
+    ("dropped", "needed"),
+    [(["day_of_week"], "day_of_week"), (["month", "rsi_14"], "rsi_14, month")],
+)
+def test_predict_names_the_features_the_version_needs(
+    data: pd.DataFrame, dropped: list[str], needed: str
+) -> None:
+    version = register_lightgbm(data)
+    latest = data[data["date"] == DAYS[-1]].drop(columns=dropped)
+
+    with pytest.raises(registry.MissingFeaturesError) as error:
+        registry.predict_with(version, latest)
+
+    assert str(error.value) == f"version {version} needs {needed}, which the features do not have"
+
+
+@pytest.mark.usefixtures("code_state")
 def test_a_run_without_the_reference_raises(data: pd.DataFrame) -> None:
     version = register_lightgbm(data)
     client = mlflow.MlflowClient()

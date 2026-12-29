@@ -86,20 +86,17 @@ def _frame(instances: object, columns: list[tuple[str, DataType, Any]]) -> pd.Da
     if not isinstance(instances, list) or not instances:
         raise HTTPException(status_code=422, detail="instances must be a non-empty list")
     names = [name for name, _, _ in columns]
-    expected = set(names)
     rows: list[dict[str, int | float]] = []
     for index, instance in enumerate(instances):
         if not isinstance(instance, dict):
             raise HTTPException(status_code=422, detail=f"instance {index} must be an object")
-        missing = sorted(expected - instance.keys())
-        unknown = sorted(instance.keys() - expected)
-        if missing or unknown:
+        # The store holds the features of the newest code, and an older version may need
+        # fewer. A renamed feature is still caught, because the old name is missing.
+        missing = [name for name in names if name not in instance]
+        if missing:
             raise HTTPException(
                 status_code=422,
-                detail=(
-                    f"instance {index}: missing {', '.join(missing) or 'none'}; "
-                    f"unknown {', '.join(unknown) or 'none'}"
-                ),
+                detail=f"instance {index}: missing {', '.join(missing)}",
             )
         row: dict[str, int | float] = {}
         for name, kind, _ in columns:

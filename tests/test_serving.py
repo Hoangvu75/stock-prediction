@@ -75,6 +75,31 @@ def test_predictions_match_predict_with_even_when_keys_are_shuffled(
 
 
 @pytest.mark.usefixtures("code_state")
+def test_an_extra_key_is_ignored_and_a_renamed_key_is_missing(
+    data: pd.DataFrame, tmp_path: Path
+) -> None:
+    version = _register(data)
+    _pass(version)
+    directory = tmp_path / "model"
+    serving.fetch_model(f"mlflow://{registry.MODEL_NAME}/{version}", directory)
+    client = TestClient(serving.create_app(SERVICE, directory))
+    latest = data[data["date"] == DAYS[-1]]
+    instances = _instances(latest)
+    expected = client.post(f"/v1/models/{SERVICE}:predict", json={"instances": instances})
+
+    extra = [dict(instance, ret_3=0.1) for instance in instances]
+    response = client.post(f"/v1/models/{SERVICE}:predict", json={"instances": extra})
+    assert response.status_code == 200
+    assert response.json()["predictions"] == expected.json()["predictions"]
+
+    renamed = dict(instances[0])
+    renamed["weekday"] = renamed.pop("day_of_week")
+    refused = client.post(f"/v1/models/{SERVICE}:predict", json={"instances": [renamed]})
+    assert refused.status_code == 422
+    assert refused.json()["detail"] == "instance 0: missing day_of_week"
+
+
+@pytest.mark.usefixtures("code_state")
 def test_ready_answers_with_the_commit_of_the_environment(
     data: pd.DataFrame, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -107,11 +132,12 @@ def test_another_model_name_is_not_found(data: pd.DataFrame, tmp_path: Path) -> 
 def _bad_instances(instance: dict[str, float | int]) -> list[tuple[object, str]]:
     missing = dict(instance)
     del missing["rsi_14"]
-    unknown = dict(instance, weekday=1)
+    renamed = dict(instance)
+    renamed["weekday"] = renamed.pop("day_of_week")
     return [
         ([], "instances"),
         ([missing], "rsi_14"),
-        ([unknown], "weekday"),
+        ([renamed], "day_of_week"),
         ([dict(instance, ret_1=None)], "ret_1"),
         ([dict(instance, ret_5="high")], "ret_5"),
         ([dict(instance, ret_10=True)], "ret_10"),
