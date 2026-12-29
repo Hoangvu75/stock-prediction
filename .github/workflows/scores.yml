@@ -13,13 +13,14 @@ on:
       - src/stock_prediction/universe.py
       - src/stock_prediction/data/**
       # Only stored for later: no feature reads them yet. Remove a line when one does. The last
-      # pattern that matches decides, so config/news.yaml has to come after config/**
+      # pattern that matches decides, so these have to come after config/**
       - '!src/stock_prediction/data/foreign.py'
       - '!src/stock_prediction/data/news.py'
       - params.yaml
       - uv.lock
       - config/**
       - '!config/news.yaml'
+      - '!config/companies.yaml'
       - data/raw/*.dvc
 
 permissions:

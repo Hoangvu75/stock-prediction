@@ -1,0 +1,5 @@
+outs:
+- md5: 911fde68adeeb7e0d69ee3f0e3fa584e
+  size: 147211
+  hash: md5
+  path: news.parquet

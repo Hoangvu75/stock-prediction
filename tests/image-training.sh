@@ -44,8 +44,8 @@ md5sum data/raw/*.parquet data/features/*.parquet data/evaluation/*.parquet >/tm
 cd /work/elsewhere
 dvc remote add --quiet --local --default folder /work/r2
 git switch --quiet --detach "$commit"
-dvc pull --quiet
+dvc pull --quiet dvc.yaml data/raw/prices_dnse.parquet.dvc
 md5sum --check /tmp/md5
-dvc status | tee /tmp/status
+dvc status dvc.yaml data/raw/prices_dnse.parquet.dvc | tee /tmp/status
 grep --quiet "up to date" /tmp/status
 SCRIPT
