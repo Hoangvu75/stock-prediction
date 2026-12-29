@@ -1,0 +1,9 @@
+# Which language model explains a move, and how it is asked. The digests are those of the files: a name such as
+# gemma4:12b-it-qat can point to other files tomorrow, and the score in report.json would belong to another model.
+model: {name: "gemma4:12b-it-qat", digest: 38044be4f923e5a55264ed7df4eaac2676651a905f735197c504045140c02bd3}
+embedder: {name: "bge-m3:latest", digest: 7907646426070047a77226ac3e684fbbe8410524f7b4a74d02837e43f2146bab}
+articles: 10 # that the model reads for one question
+context: 8192 # tokens
+longest_answer: 500 # tokens
+temperature: 0
+seed: 0

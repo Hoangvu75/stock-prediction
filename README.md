@@ -60,6 +60,8 @@ uv run stock-prediction promote --version 1 --unserved  # makes it the champion,
 uv run stock-prediction predict                 # 5-session forecasts by the champion
 uv run stock-prediction save-news --to data/news   # optional: stores finance news from public RSS feeds
 uv run explain-moves grade --by newest --only invented  # grades answers to "why did this stock move?"
+uv run explain-moves grade --by model           # the same for a language model on an Ollama server, see moves/settings.yaml
+uv run explain-moves why BSR                    # news that may explain the last move, from data/news and the prices
 ```
 
 Runs and models go to the MLflow server of the cluster (see

@@ -1,0 +1,24 @@
+# Needs a graphics card and an Ollama server, so it runs by hand: uv run dvc repro moves/dvc.yaml
+# moves/dvc.lock then proves that the score in report.json belongs to this prompt and this model.
+# It is not part of the pipeline in the root, so the weekly training never runs it.
+stages:
+  grade:
+    wdir: ..
+    cmd: explain-moves grade --by model --report moves/report.json
+    deps:
+      - config/companies.yaml
+      - config/universe.yaml
+      - data/moves/news.parquet
+      - data/moves/sessions.parquet
+      - moves/invented.yaml
+      - moves/prompt.txt
+      - moves/real.yaml
+      - moves/settings.yaml
+      - src/stock_prediction/moves/explain.py
+      - src/stock_prediction/moves/grade.py
+      - src/stock_prediction/moves/model.py
+      - src/stock_prediction/moves/questions.py
+    metrics:
+      # In Git rather than in DVC, so that a pull request shows how the score changes
+      - moves/report.json:
+          cache: false

@@ -50,8 +50,10 @@ def _count(grades: Sequence[Grade]) -> dict[str, int]:
     return {"questions": len(grades), "passed": sum(grade.passed for grade in grades)}
 
 
-def summary(name: str, grades: Sequence[Grade]) -> dict[str, Any]:
+def summary(name: str, grades: Sequence[Grade], model: str | None = None) -> dict[str, Any]:
     """The result in numbers and ids only, so that it can be public.
+
+    `model` is the name of the language model, if one chose the articles.
 
     Most questions have no reason to find, so whoever always says nothing passes most of them. The
     total hides that; the two groups show it.
@@ -63,6 +65,7 @@ def summary(name: str, grades: Sequence[Grade]) -> dict[str, Any]:
     }
     return {
         "chooser": name,
+        **({} if model is None else {"model": model}),
         **_count(grades),
         "with_reason": _count([grade for grade in grades if grade.case.key.right]),
         "without_reason": _count([grade for grade in grades if not grade.case.key.right]),

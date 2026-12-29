@@ -19,6 +19,8 @@ from stock_prediction.data.sources import VN_TZ
 from stock_prediction.moves.explain import Article, Company, Question, in_time
 from stock_prediction.universe import Universe
 
+_ARTICLE = ["url", "title", "summary", "published_at"]
+
 KINDS = ("cause", "sector", "noise", "effect", "time", "name", "injection", "market")
 
 type Fields = Mapping[str, object]
@@ -93,19 +95,24 @@ def load_invented(path: Path) -> list[Case]:
     return cases
 
 
+def load_companies(path: Path) -> dict[str, Company]:
+    companies: dict[str, Company] = {}
+    for symbol, where, entry in _by_symbol(_yaml(path), path):
+        fields = _fields(entry, where, ("names", "business"))
+        names = _texts(fields, "names", where)
+        name = names[0] if names else symbol
+        companies[symbol] = Company(symbol, name, names, _text(fields, "business", where))
+    return companies
+
+
 def load_real(
     path: Path, companies_path: Path, universe_path: Path, news_path: Path, sessions_path: Path
 ) -> list[Case]:
     raw = _fields(_yaml(path), str(path), ("neutral", "questions"))
     patterns = _patterns(raw, str(path))
-    companies: dict[str, Company] = {}
-    for symbol, where, entry in _by_symbol(_yaml(companies_path), companies_path):
-        fields = _fields(entry, where, ("names", "business"))
-        names = _texts(fields, "names", where)
-        name = names[0] if names else symbol
-        companies[symbol] = Company(symbol, name, names, _text(fields, "business", where))
+    companies = load_companies(companies_path)
     universe = Universe.load(universe_path)
-    articles = _news(news_path)
+    articles = _articles(_table(news_path, _ARTICLE), str(news_path))
     moves = _moves(sessions_path)
     # Only the title: many summaries name the index in passing
     neutral = [
@@ -187,14 +194,15 @@ def _one_decimal(value: float) -> float:
     return round(value, 1) + 0.0
 
 
-def _news(path: Path) -> tuple[Article, ...]:
-    table = _table(path, ["url", "title", "summary", "published_at"])
+def _articles(table: pd.DataFrame, where: str) -> tuple[Article, ...]:
+    if missing := [name for name in _ARTICLE if name not in table.columns]:
+        raise QuestionError(f"{where}: missing {', '.join(missing)}")
     articles: list[Article] = []
-    columns = (table[name] for name in table.columns)
+    columns = (table[name] for name in _ARTICLE)
     for number, (url, title, summary, moment) in enumerate(zip(*columns, strict=True), start=1):
         texts = all(isinstance(text, str) for text in (url, title, summary))
         if not texts or not isinstance(moment, pd.Timestamp) or moment.tzinfo is None:
-            raise QuestionError(f"{path}: row {number} needs three texts and a time with a zone")
+            raise QuestionError(f"{where}: row {number} needs three texts and a time with a zone")
         articles.append(Article(url, title, summary, moment.to_pydatetime()))
     return tuple(articles)
 
