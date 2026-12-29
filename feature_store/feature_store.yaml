@@ -1,0 +1,12 @@
+project: vn30
+provider: local
+# The list of everything that `feast apply` registered from definitions.py
+registry: local/registry.db
+# The newest values, for the API
+online_store:
+  type: sqlite
+  path: local/online.db
+# The whole history, for training. Not the default engine: that one needs too much memory
+offline_store:
+  type: duckdb
+entity_key_serialization_version: 3
