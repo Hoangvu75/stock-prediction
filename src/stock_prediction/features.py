@@ -27,6 +27,7 @@ FEATURES: tuple[str, ...] = (
     "range_20",
     "close_to_ma_20",
     "close_to_ma_60",
+    "close_to_smooth_5",
     "rsi_14",
     "volume_ratio_20",
     "market_ret_1",
@@ -84,6 +85,8 @@ def build_features(prices: pd.DataFrame) -> pd.DataFrame:
     features["range_20"] = rolling_mean((frame["high"] - frame["low"]) / close, 20)
     for n in (20, 60):
         features[f"close_to_ma_{n}"] = close / rolling_mean(close, n) - 1
+    smooth = close.groupby(symbol).rolling(5, center=True).mean().droplevel(0)
+    features["close_to_smooth_5"] = close / smooth - 1
     change = close.groupby(symbol).diff()
     gain = rolling_mean(change.clip(lower=0), 14)
     loss = rolling_mean((-change).clip(lower=0), 14)
