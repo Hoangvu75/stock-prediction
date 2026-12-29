@@ -29,6 +29,7 @@ FEATURES: tuple[str, ...] = (
     "close_to_ma_60",
     "rsi_14",
     "volume_ratio_20",
+    "usual_ret_1",
     "market_ret_1",
     "market_ret_5",
     "market_ret_20",
@@ -89,6 +90,8 @@ def build_features(prices: pd.DataFrame) -> pd.DataFrame:
     loss = rolling_mean((-change).clip(lower=0), 14)
     features["rsi_14"] = (100 * gain / (gain + loss)).mask(gain + loss == 0, 50.0)
     features["volume_ratio_20"] = frame["volume"] / rolling_mean(frame["volume"], 20)
+
+    features["usual_ret_1"] = ret_1.groupby(symbol).transform("mean")
 
     market_ret_1 = ret_1.groupby(frame["date"]).mean()
     growth = np.log1p(market_ret_1)

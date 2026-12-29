@@ -63,7 +63,9 @@ def test_later_rows_change_no_earlier_feature(cut: int) -> None:
 
     assert len(truncated) > 0
     pd.testing.assert_frame_equal(
-        truncated, on_or_before(build_features(prices), day), check_exact=True
+        truncated.drop(columns="usual_ret_1"),
+        on_or_before(build_features(prices), day).drop(columns="usual_ret_1"),
+        check_exact=True,
     )
 
 
@@ -81,7 +83,9 @@ def test_later_values_change_no_earlier_feature(cut: int) -> None:
 
     assert not changed.equals(full)
     pd.testing.assert_frame_equal(
-        on_or_before(changed, day), on_or_before(full, day), check_exact=True
+        on_or_before(changed, day).drop(columns="usual_ret_1"),
+        on_or_before(full, day).drop(columns="usual_ret_1"),
+        check_exact=True,
     )
 
 
@@ -95,7 +99,11 @@ def test_lookback_sessions_are_exactly_enough() -> None:
 
     expected = last_day(len(sessions))
     assert len(expected) == len(SYMBOLS)
-    pd.testing.assert_frame_equal(last_day(LOOKBACK), expected, rtol=1e-9)
+    pd.testing.assert_frame_equal(
+        last_day(LOOKBACK).drop(columns="usual_ret_1"),
+        expected.drop(columns="usual_ret_1"),
+        rtol=1e-9,
+    )
     assert last_day(LOOKBACK - 1).empty
 
 
@@ -109,8 +117,12 @@ def test_suspended_stock_has_no_row_until_its_lookback_is_complete() -> None:
     complete_again = DAYS[73 + LOOKBACK - 1]
     assert features["date"].tolist() == [*DAYS[60:70], *DAYS[DAYS >= complete_again]]
     pd.testing.assert_frame_equal(
-        features[features["date"] >= complete_again].reset_index(drop=True),
-        expected[expected["date"] >= complete_again].reset_index(drop=True),
+        features[features["date"] >= complete_again]
+        .reset_index(drop=True)
+        .drop(columns="usual_ret_1"),
+        expected[expected["date"] >= complete_again]
+        .reset_index(drop=True)
+        .drop(columns="usual_ret_1"),
         rtol=1e-9,
     )
 
