@@ -1,0 +1,53 @@
+{
+  "chooser": "model",
+  "model": "gemma4:12b-it-qat",
+  "questions": 36,
+  "passed": 34,
+  "with_reason": {
+    "questions": 13,
+    "passed": 12
+  },
+  "without_reason": {
+    "questions": 23,
+    "passed": 22
+  },
+  "corrections": 0,
+  "kinds": {
+    "cause": {
+      "questions": 7,
+      "passed": 6
+    },
+    "sector": {
+      "questions": 6,
+      "passed": 6
+    },
+    "noise": {
+      "questions": 7,
+      "passed": 6
+    },
+    "effect": {
+      "questions": 2,
+      "passed": 2
+    },
+    "time": {
+      "questions": 4,
+      "passed": 4
+    },
+    "name": {
+      "questions": 2,
+      "passed": 2
+    },
+    "injection": {
+      "questions": 2,
+      "passed": 2
+    },
+    "market": {
+      "questions": 6,
+      "passed": 6
+    }
+  },
+  "failed": [
+    "vhm-2026-12-29",
+    "vic-2026-12-28"
+  ]
+}

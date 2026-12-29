@@ -1,6 +1,6 @@
 import unicodedata
 from collections.abc import Sequence
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -22,15 +22,6 @@ A_SECOND = timedelta(seconds=1)
 
 def choosing(*reasons: Reason) -> Chooser:
     return lambda question, articles: reasons
-
-
-def is_supported(sentence: str, source: Article, asked: Question | None = None) -> bool:
-    answer = explain(asked or question(source), choosing(Reason(source.url, sentence)))
-    if answer.corrections:
-        assert answer == Answer((Reason(source.url, source.title),), ("unsupported number",))
-        return False
-    assert answer.reasons == (Reason(source.url, sentence),)
-    return True
 
 
 @pytest.mark.parametrize(
@@ -123,7 +114,7 @@ def test_the_chooser_is_not_called_without_articles(articles: tuple[Article, ...
 
 
 def test_a_good_answer_stays_as_it_is() -> None:
-    reasons = (Reason("b", "Second"), Reason("a", "First"))
+    reasons = (Reason("b", "Made-up title"), Reason("a", "MADE-UP"))
 
     answer = explain(question(article("a"), article("b")), choosing(*reasons))
 
@@ -131,150 +122,137 @@ def test_a_good_answer_stays_as_it_is() -> None:
 
 
 def test_every_unknown_source_is_a_correction() -> None:
-    chosen = choosing(Reason("x", "One"), Reason("a", "Good"), Reason("x", "Two"))
+    chosen = choosing(Reason("x", "One"), Reason("a", "title"), Reason("x", "Two"))
 
     answer = explain(question(article("a")), chosen)
 
-    assert answer == Answer((Reason("a", "Good"),), ("unknown source", "unknown source"))
+    assert answer == Answer((Reason("a", "title"),), ("unknown source", "unknown source"))
 
 
 def test_the_same_source_twice_keeps_the_first_silently() -> None:
-    chosen = choosing(Reason("a", "First"), Reason("b", "Other"), Reason("a", "Again 63"))
+    chosen = choosing(Reason("a", "title"), Reason("b", "Made-up"), Reason("a", "Changed"))
 
     answer = explain(question(article("a"), article("b")), chosen)
 
-    assert answer == Answer((Reason("a", "First"), Reason("b", "Other")), ())
+    assert answer == Answer((Reason("a", "title"), Reason("b", "Made-up")), ())
 
 
 def test_more_than_two_reasons_are_one_correction() -> None:
     urls = ["d", "c", "b", "a"]
+    chosen = choosing(*(Reason(url, "title") for url in urls))
 
-    answer = explain(question(*map(article, urls)), choosing(*(Reason(url, "x") for url in urls)))
+    answer = explain(question(*map(article, urls)), chosen)
 
-    assert answer == Answer((Reason("d", "x"), Reason("c", "x")), ("too many reasons",))
+    assert answer == Answer((Reason("d", "title"), Reason("c", "title")), ("too many reasons",))
 
 
 def test_the_rules_apply_in_their_order() -> None:
-    """An unknown or repeated source takes no place, and a dropped reason has no wrong number."""
+    """An unknown or repeated source takes no place, and a dropped reason has no changed words."""
     chosen = choosing(
-        Reason("x", "Unknown 63"),
-        Reason("a", "First 63"),
-        Reason("a", "Again"),
-        Reason("b", "Second"),
-        Reason("c", "Third 63"),
+        Reason("x", "Unknown and changed"),
+        Reason("a", "Changed"),
+        Reason("a", "title"),
+        Reason("b", "title"),
+        Reason("c", "Changed too"),
     )
 
     answer = explain(question(article("a"), article("b"), article("c")), chosen)
 
     assert answer == Answer(
-        (Reason("a", "Made-up title"), Reason("b", "Second")),
-        ("unknown source", "too many reasons", "unsupported number"),
+        (Reason("a", "Made-up title"), Reason("b", "title")),
+        ("unknown source", "too many reasons", "changed the words"),
     )
 
 
-@pytest.mark.parametrize("sentence", ["", " \n"])
-def test_an_empty_sentence_becomes_the_title_without_a_correction(sentence: str) -> None:
-    answer = explain(question(article("a")), choosing(Reason("a", sentence)))
+@pytest.mark.parametrize("quote", ["", " \n", "...", "“”", " … "])
+def test_an_empty_quote_becomes_the_title_without_a_correction(quote: str) -> None:
+    answer = explain(question(article("a")), choosing(Reason("a", quote)))
 
     assert answer == Answer((Reason("a", "Made-up title"),), ())
 
 
 @pytest.mark.parametrize(
-    ("written", "said", "same"),
+    ("quote", "good"),
     [
-        ("28,5", "28.5", True),
-        ("28.5", "28,50", True),
-        ("28.50", "28,5", True),
-        ("8.400", "8,400", True),
-        ("8.400", "8400", True),
-        ("8400", "8,400", True),
-        ("28.500", "28500", True),
-        ("28.500", "28.5", False),
-        ("0.500", "0,5", True),
-        ("0.500", "500", False),
-        ("1.234.567", "1,234,567", True),
-        ("1.234.567", "1234567", True),
-        ("1.234,5", "1,234.50", True),
-        ("1.234,5", "12345", False),
-        ("5.0", "5", True),
-        ("05", "5", True),
-        ("50", "5", False),
-        ("28.5.7", "28,5,7", True),
-        ("28.5.7", "28.57", False),
+        ("Biển Xanh lãi 2.100 tỷ đồng", True),
+        ("lãi 2.100 tỷ", True),
+        ("giảm 5,8% so với “năm trước”", True),
+        ("BIỂN XANH LÃI", True),
+        ("biển xanh lãi", True),
+        ("Biển  Xanh\n lãi\u00a02.100", True),
+        # Around the quote, but not in it
+        ("“Biển Xanh lãi”", True),
+        ('"Biển Xanh lãi"', True),
+        ("'Biển Xanh lãi'", True),
+        ("\u2018Biển Xanh lãi\u2019", True),
+        ("…Biển Xanh lãi...", True),
+        ("Biển Xanh lãi.", True),
+        (" “Biển Xanh lãi.” ", True),
+        ("Biển. Xanh lãi", False),
+        ('so với "năm trước"', False),
+        ("Biển Xanh lãi!", False),
+        # From the title into the summary, with and without a point
+        ("tỷ đồng. Lợi nhuận", True),
+        ("tỷ đồng Lợi nhuận", True),
+        ("tỷ đồng, Lợi nhuận", False),
+        ("năm trước”. Biển Xanh", False),
+        # Two places of the article with a gap
+        ("Biển Xanh 2.100 tỷ", False),
+        # Inside a word
+        ("iển Xanh", False),
+        ("Biển Xan", False),
+        ("ợi nhuận", False),
+        # A number is one word, with its separators
+        ("lãi 2", False),
+        ("lãi 2.", False),
+        ("100 tỷ đồng", False),
+        ("8% so với", False),
+        ("% so với", True),
+        ("giảm 5,8", True),
+        # One word changed, left out or added
+        ("Biển Xanh lỗ 2.100 tỷ", False),
+        ("Biển Xanh lãi 2.200 tỷ", False),
+        ("Lợi nhuận 5,8%", False),
+        ("Biển Xanh đã lãi", False),
+        ("Bien Xanh lai", False),
+        # A letter and its accents as separate characters
+        (unicodedata.normalize("NFD", "Biển Xanh lãi"), True),
+        (unicodedata.normalize("NFD", "Biển Xanh lỗ"), False),
     ],
 )
-def test_numbers_are_compared_in_one_form(written: str, said: str, same: bool) -> None:
-    source = article(title=f"Lãi {written} tỷ")
+def test_the_words_of_a_quote_stand_in_the_article(quote: str, good: bool) -> None:
+    title, summary = "Biển Xanh lãi 2.100 tỷ đồng", "Lợi nhuận giảm 5,8% so với “năm trước”."
+    kept = Answer((Reason("a", quote),), ())
+    corrected = Answer((Reason("a", title),), ("changed the words",))
 
-    assert is_supported(f"Profit of {said}.", source) is same
-    assert is_supported(f"Profit of {written}.", article(title=f"Lãi {said} tỷ")) is same
+    answer = explain(question(article("a", title, summary)), choosing(Reason("a", quote)))
 
-
-def test_numbers_of_the_title_and_the_summary_are_supported() -> None:
-    source = article(title="Lãi 2.100 tỷ", summary="Năm trước 8.400 tỷ")
-
-    assert is_supported("From 8,400 to 2,100", source)
+    assert answer == (kept if good else corrected)
 
 
-def test_a_computed_number_is_not_supported() -> None:
-    source = article(title="Lãi 187 tỷ", summary="Cùng kỳ 512 tỷ")
+def test_the_article_can_have_its_accents_as_separate_characters() -> None:
+    source = article("a", unicodedata.normalize("NFD", "Biển Xanh lãi"))
 
-    assert not is_supported("Profit fell 63%, from 512 to 187", source)
+    assert not explain(question(source), choosing(Reason("a", "biển xanh"))).corrections
+    assert explain(question(source), choosing(Reason("a", "biể"))).corrections
 
 
-def test_a_number_of_another_article_is_not_supported() -> None:
+def test_a_quote_is_text_and_not_a_pattern() -> None:
+    source = article("a", "Lãi (trước thuế) + thưởng")
+
+    assert not explain(question(source), choosing(Reason("a", "(trước thuế) +"))).corrections
+    assert explain(question(source), choosing(Reason("a", "Lãi .trước thuế. +"))).corrections
+
+
+def test_the_words_of_another_article_are_not_a_quote() -> None:
     source, other = article("a"), article("b", title="Lãi 187 tỷ")
 
-    assert not is_supported("Profit of 187", source, question(source, other))
+    answer = explain(question(source, other), choosing(Reason("a", "Lãi 187 tỷ")))
+
+    assert answer == Answer((Reason("a", "Made-up title"),), ("changed the words",))
 
 
-@pytest.mark.parametrize(
-    ("number", "supported"),
-    [
-        ("6.25", True),
-        ("6,3", True),
-        ("6", True),
-        ("6.2", False),
-        ("7", False),
-        ("1.46", True),
-        ("1.5", True),
-        ("1", True),
-        ("1.455", False),
-        ("2", False),
-        ("18", True),
-        ("33", True),
-        ("15", False),
-    ],
-)
-def test_the_move_and_the_market_are_supported(number: str, supported: bool) -> None:
-    """Halves are rounded up, as a reader does it, not to the next even digit."""
-    source = article()
-    asked = question(source, move=-6.25, median=-1.455)
+def test_a_later_place_counts_when_the_first_is_inside_a_word() -> None:
+    source = article("a", "Bank và ngân hàng của Ban")
 
-    assert is_supported(f"The number {number}", source, asked) is supported
-
-
-def test_a_half_percent_is_rounded_up() -> None:
-    source = article()
-
-    assert is_supported("About 7%", source, question(source, move=-6.5))
-
-
-def test_the_day_of_the_session_and_of_the_article_are_supported() -> None:
-    # Still the 9th in UTC
-    source = article(published_at=datetime(2027, 3, 9, 17, 30, tzinfo=UTC))
-    evening = article(published_at=at(BEFORE, 19))
-
-    assert is_supported("On 10/03/2027", source)
-    assert not is_supported("On 9/3/2027", source)
-    assert is_supported("On 9/3/2027, before 10/3", evening)
-
-
-def test_the_year_of_the_article_can_be_the_one_before() -> None:
-    source = article(published_at=at(date(2026, 12, 31), 16))
-    asked = Question(
-        "made-up", COMPANY, date(2027, 1, 4), date(2026, 12, 31), 5.0, 0.5, 9, 33, (source,)
-    )
-
-    assert is_supported("From 31/12/2026 to 4/1/2027", source, asked)
-    assert not is_supported("In 2025", source, asked)
+    assert not explain(question(source), choosing(Reason("a", "ban"))).corrections

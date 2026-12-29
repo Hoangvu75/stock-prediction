@@ -64,7 +64,7 @@ def test_the_summary_counts_by_kind_in_a_fixed_order() -> None:
     grades = [
         graded("", name="m", kind="market"),
         graded("x", name="z", kind="cause", corrections=("too many reasons",)),
-        graded("a", "a", name="b", kind="cause", corrections=("unsupported number",) * 2),
+        graded("a", "a", name="b", kind="cause", corrections=("changed the words",) * 2),
         graded("", "a", name="a", kind="sector"),
     ]
 
@@ -85,6 +85,14 @@ def test_the_summary_counts_by_kind_in_a_fixed_order() -> None:
         "failed": ["a", "z"],
     }
     assert list(result["kinds"]) == ["cause", "sector", "market"]
+
+
+def test_the_summary_names_the_language_model_only_if_there_is_one() -> None:
+    assert "model" not in summary("newest", [])
+    assert list(summary("model", [], "made-up:1b").items())[:2] == [
+        ("chooser", "model"),
+        ("model", "made-up:1b"),
+    ]
 
 
 def test_say_nothing_says_nothing() -> None:

@@ -1,7 +1,7 @@
 """The rules that every explanation of a price move obeys, whoever chooses the articles.
 
-A language model can name an article that it was never given, or write a number that stands nowhere.
-What can be checked without a model is checked here, so that no chooser has to be trusted.
+A language model can name an article that it was never given, or write a sentence that sounds right
+and is wrong. So a reason is a quote, which code can check completely, and no chooser is trusted.
 """
 
 import re
@@ -9,7 +9,6 @@ import unicodedata
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, time
-from decimal import ROUND_HALF_UP, Decimal
 
 from stock_prediction.data.sources import VN_TZ
 
@@ -20,9 +19,12 @@ LATEST = time(21)
 
 UNKNOWN_SOURCE = "unknown source"
 TOO_MANY_REASONS = "too many reasons"
-UNSUPPORTED_NUMBER = "unsupported number"
+CHANGED_WORDS = "changed the words"
 
-_NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
+# Not inside a word. A number such as 2.100 or 5,8 is one word, or "a profit of 2" would be a quote
+_EDGE = r"(?!(?<=\w)\w|(?<=\d)[.,]\d|(?<=\d[.,])\d)"
+# What a model adds or leaves out around a quote without changing it
+_AROUND = " .…\"“”'\u2018\u2019"
 
 
 @dataclass(frozen=True)
@@ -60,8 +62,10 @@ class Question:
 
 @dataclass(frozen=True)
 class Reason:
+    """`quote` is copied from the article."""
+
     url: str
-    sentence: str
+    quote: str
 
 
 @dataclass(frozen=True)
@@ -110,12 +114,11 @@ def explain(question: Question, choose: Chooser) -> Answer:
     reasons: list[Reason] = []
     for reason in unique[:MOST_REASONS]:
         article = given[reason.url]
-        supported = _numbers(reason.sentence) <= _supported(question, article)
-        if not supported:
-            corrections.append(UNSUPPORTED_NUMBER)
-        if not supported or not reason.sentence.strip():
-            reason = replace(reason, sentence=article.title)
-        reasons.append(reason)
+        words = _comparable(reason.quote)
+        if words and not _stands_in(words, article):
+            corrections.append(CHANGED_WORDS)
+            words = ""
+        reasons.append(reason if words else replace(reason, quote=article.title))
     return Answer(tuple(reasons), tuple(corrections))
 
 
@@ -124,46 +127,13 @@ def _composed(text: str) -> str:
     return unicodedata.normalize("NFC", text)
 
 
-def _supported(question: Question, article: Article) -> set[str]:
-    """The numbers that a sentence about this article may use."""
-    published = article.published_at.astimezone(VN_TZ).date()
-    whole = [question.down, question.of]
-    for day in (question.session, published):
-        whole += [day.day, day.month, day.year]
-    return (
-        _numbers(article.title)
-        | _numbers(article.summary)
-        | _rounded(question.move)
-        | _rounded(question.median)
-        | {str(number) for number in whole}
-    )
+def _comparable(text: str) -> str:
+    """The words of a text, without what may differ in a copy: case, spaces and what is around."""
+    return " ".join(_composed(text).casefold().split()).strip(_AROUND)
 
 
-def _rounded(percent: float) -> set[str]:
-    """Without a sign, because a sentence says "fell 6.2%"."""
-    size = abs(Decimal(str(percent)))
-    return {
-        _one_form(str(size.quantize(Decimal(step), ROUND_HALF_UP))) for step in ("1", "0.1", "0.01")
-    }
-
-
-def _numbers(text: str) -> set[str]:
-    return {_one_form(number) for number in _NUMBER.findall(text)}
-
-
-def _one_form(number: str) -> str:
-    """The same text for every way to write a number: 8.400, 8,400 and 8400, or 28,5 and 28.50.
-
-    Vietnamese and English use the point and the comma the other way round, so only the count of
-    digits after a separator tells what it means: exactly three are thousands, except after a 0.
-    """
-    whole, *groups = re.split("[.,]", number)
-    if not whole.startswith("0"):
-        while groups and len(groups[0]) == 3:
-            whole += groups.pop(0)
-    if len(groups) > 1:
-        # Such as 28.12.2026, which has no single value
-        return ".".join([whole, *groups])
-    whole = whole.lstrip("0") or "0"
-    fraction = groups[0].rstrip("0") if groups else ""
-    return f"{whole}.{fraction}" if fraction else whole
+def _stands_in(words: str, article: Article) -> bool:
+    """Whether the article has these words. A quote can run from the title into the summary."""
+    whole = re.compile(_EDGE + re.escape(words) + _EDGE)
+    joined = (f"{article.title}{between}{article.summary}" for between in (". ", " "))
+    return any(whole.search(_comparable(text)) for text in joined)

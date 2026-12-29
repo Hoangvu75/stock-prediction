@@ -1,0 +1,58 @@
+schema: '2.0'
+stages:
+  grade:
+    cmd: explain-moves grade --by model --report moves/report.json
+    deps:
+    - path: config/companies.yaml
+      hash: md5
+      md5: 4b0b21e187a9e373523c2db548afc965
+      size: 2236
+    - path: config/universe.yaml
+      hash: md5
+      md5: b2f601a351609dd5379edcea11aef23a
+      size: 653
+    - path: data/moves/news.parquet
+      hash: md5
+      md5: 911fde68adeeb7e0d69ee3f0e3fa584e
+      size: 147211
+    - path: data/moves/sessions.parquet
+      hash: md5
+      md5: 9a31bef94d2d2266de1676d704b73225
+      size: 3677
+    - path: moves/invented.yaml
+      hash: md5
+      md5: 968324ea13a0ed3d928d8104a8e704e6
+      size: 10558
+    - path: moves/prompt.txt
+      hash: md5
+      md5: 905522f6d9db12f9c1d8744bdecacd72
+      size: 1502
+    - path: moves/real.yaml
+      hash: md5
+      md5: a68a2790375c5df61b021dfcdb1f3eda
+      size: 5142
+    - path: moves/settings.yaml
+      hash: md5
+      md5: a84b8fd9841c755c64a35b885315d6e9
+      size: 572
+    - path: src/stock_prediction/moves/explain.py
+      hash: md5
+      md5: 53e9ff3ae15d4cf110d44103f1e1dc3e
+      size: 4876
+    - path: src/stock_prediction/moves/grade.py
+      hash: md5
+      md5: 2abb78aaee707c27d0b3ca5b2f27e7b2
+      size: 2933
+    - path: src/stock_prediction/moves/model.py
+      hash: md5
+      md5: c385546010b2f56e447bce8353a3a169
+      size: 14069
+    - path: src/stock_prediction/moves/questions.py
+      hash: md5
+      md5: 8734efb747a2286a5d0bf2887709a68d
+      size: 14398
+    outs:
+    - path: moves/report.json
+      hash: md5
+      md5: 58efeb31b293c4e69c53c9a5d7a779f4
+      size: 819

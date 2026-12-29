@@ -3,10 +3,24 @@ import tomllib
 from datetime import date
 from pathlib import Path
 
+import httpx
+import pandas as pd
 import pytest
+import yaml
 
-from stock_prediction.moves import command
-from tests.moves import BEFORE, RIGHT, ROOT, SESSION, real_question, write_real, write_yaml
+from stock_prediction.moves import command, model
+from tests.moves import (
+    BEFORE,
+    RIGHT,
+    ROOT,
+    SESSION,
+    news_table,
+    real_question,
+    write_real,
+    write_table,
+    write_yaml,
+)
+from tests.moves.fake_ollama import FakeOllama, write_model_files
 
 
 @pytest.fixture
@@ -34,6 +48,30 @@ def repository(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     write_real(tmp_path)
     monkeypatch.chdir(tmp_path)
     return tmp_path
+
+
+def serve(server: FakeOllama, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Let the command reach this server only, and return the addresses that it asks for."""
+    real_client = httpx.Client
+    addresses: list[str] = []
+
+    def fake_client(base_url: str) -> httpx.Client:
+        addresses.append(base_url)
+        return real_client(transport=httpx.MockTransport(server.handle), base_url=base_url)
+
+    monkeypatch.setattr(httpx, "Client", fake_client)
+    monkeypatch.setattr(model._send.retry, "sleep", lambda _: None)
+    monkeypatch.delenv("OLLAMA_URL", raising=False)
+    return addresses
+
+
+def failure(capsys: pytest.CaptureFixture[str], *arguments: str) -> str:
+    with pytest.raises(SystemExit) as exit_info:
+        command.main(arguments)
+    assert exit_info.value.code == 1
+    out = capsys.readouterr().out
+    assert out.count("\n") == 1
+    return out
 
 
 def run(capsys: pytest.CaptureFixture[str], *arguments: str) -> list[str]:
@@ -119,6 +157,180 @@ def test_a_mistake_in_a_question_is_one_line(
     assert exit_info.value.code == 1
     expected = "moves/real.yaml: aaa-day: there is no session on 2027-03-13\n"
     assert capsys.readouterr().out == expected
+
+
+def test_a_language_model_is_graded(
+    repository: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_model_files(repository)
+    server = FakeOllama((1, "secret"))
+    addresses = serve(server, monkeypatch)
+    report = repository / "report.json"
+
+    lines = run(capsys, "--by", "model", "--report", str(report))
+
+    assert lines[:3] == [
+        "ok     with-ở  cause",
+        "WRONG  without  noise  cited 1 wrong article(s)",
+        "ok     aaa-day  cause",
+    ]
+    content = json.loads(report.read_text(encoding="utf-8"))
+    assert (content["chooser"], content["model"], content["passed"]) == ("model", "made-up:1b", 2)
+    # The words are not in the article of the real question
+    assert content["corrections"] == 1
+    assert addresses == ["http://localhost:11434"]
+    # The check comes first, and few articles need no search
+    assert [sent.url.path for sent in server.requests] == ["/api/tags", *["/api/chat"] * 3]
+    assert "ecret" not in "\n".join(lines) + report.read_text(encoding="utf-8")
+
+
+def test_the_address_of_the_server_comes_from_the_environment(
+    repository: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_model_files(repository)
+    addresses = serve(FakeOllama(), monkeypatch)
+    monkeypatch.setenv("OLLAMA_URL", "http://gpu.test:1234")
+
+    run(capsys, "--by", "model")
+
+    assert addresses == ["http://gpu.test:1234"]
+
+
+@pytest.mark.parametrize("by", ["nothing", "newest"])
+def test_the_others_need_no_model(
+    by: str, repository: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    addresses = serve(FakeOllama(), monkeypatch)
+    report = repository / "report.json"
+
+    run(capsys, "--by", by, "--report", str(report))
+
+    assert addresses == []
+    assert "model" not in json.loads(report.read_text(encoding="utf-8"))
+
+
+def test_a_mistake_about_the_model_is_one_line(
+    repository: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server = FakeOllama(broken={"/api/chat": httpx.Response(500, text="Secret")})
+    serve(server, monkeypatch)
+    assert "cannot read moves/settings.yaml" in failure(capsys, "grade", "--by", "model")
+
+    write_model_files(repository)
+    assert failure(capsys, "grade", "--by", "model") == "/api/chat: status 500\n"
+
+    server.digests.clear()
+    assert "ollama pull made-up:1b" in failure(capsys, "grade", "--by", "model")
+
+    monkeypatch.setenv("OLLAMA_URL", "localhost:11434")
+    assert "must start with http://" in failure(capsys, "grade", "--by", "model")
+
+
+@pytest.fixture
+def stored(repository: Path) -> Path:
+    """The prices of two sessions and the news of the second one, at the default paths."""
+    closes = {"AAA": (100.0, 95.0), "BBB": (100.0, 99.0), "CCC": (100.0, 100.0)}
+    rows = [
+        (pd.Timestamp(day), symbol, close)
+        for symbol, of_symbol in closes.items()
+        for day, close in zip((BEFORE, SESSION), of_symbol, strict=True)
+    ]
+    prices = pd.DataFrame(rows, columns=["date", "symbol", "close"])
+    write_table(repository / "data/raw/prices_dnse.parquet", prices)
+    write_table(repository / f"data/news/{SESSION}.parquet", news_table())
+    write_model_files(repository)
+    return repository
+
+
+def test_why_with_a_reason(
+    stored: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    serve(FakeOllama((1, "its LARGEST customer")), monkeypatch)
+
+    command.main(["why", "aaa"])
+
+    assert (
+        capsys.readouterr().out
+        == f"""\
+AAA giảm 5,0% trong phiên 10/03/2027. VN30: trung vị giảm 1,0%, 2 trên 3 mã giảm.
+
+Tin có thể là lý do:
+- "its LARGEST customer"
+  AAA loses its largest customer (alpha.test, 10/03 09:00)
+  {RIGHT}
+
+Đây là tin có thể liên quan, không phải lý do được chứng minh.
+Đã đọc 3 tin.
+"""
+    )
+
+
+def test_why_applies_the_rules_to_the_model(
+    stored: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    serve(FakeOllama((9, "customer"), (1, "almost all customers")), monkeypatch)
+
+    command.main(["why", "AAA", "--session", str(SESSION)])
+
+    out = capsys.readouterr().out
+    assert '- "AAA loses its largest customer"\n' in out
+    assert "almost all" not in out
+
+
+def test_why_without_a_reason(
+    stored: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    serve(FakeOllama(), monkeypatch)
+
+    command.main(["why", "CCC"])
+
+    assert (
+        capsys.readouterr().out
+        == """\
+CCC không đổi trong phiên 10/03/2027. VN30: trung vị giảm 1,0%, 2 trên 3 mã giảm.
+
+Không tìm thấy tin nào giải thích được mức thay đổi này.
+Đã đọc 3 tin.
+"""
+    )
+
+
+def test_why_reads_the_places_that_are_asked_for(
+    stored: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    serve(FakeOllama(), monkeypatch)
+    (stored / "data/news").rename(stored / "other")
+    (stored / "data/raw/prices_dnse.parquet").rename(stored / "prices.parquet")
+
+    command.main(["why", "AAA", "--news", "other", "--prices", "prices.parquet"])
+
+    assert capsys.readouterr().out.endswith("Đã đọc 3 tin.\n")
+
+
+def test_a_mistake_about_why_is_one_line(
+    stored: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("AWS_ENDPOINT_URL_S3", raising=False)
+
+    assert "save-news --to empty" in failure(capsys, "why", "AAA", "--news", "empty")
+    assert "AWS_ENDPOINT_URL_S3" in failure(capsys, "why", "AAA", "--news", "s3://bucket/news")
+
+
+def test_the_score_belongs_to_every_file_that_it_depends_on() -> None:
+    pipeline = yaml.safe_load((ROOT / "moves/dvc.yaml").read_text(encoding="utf-8"))
+    [stage] = pipeline["stages"].values()
+    deps = stage["deps"]
+
+    for path in deps:
+        # The news and the prices are not in Git, but their hashes are
+        in_git = f"{path}.dvc" if path.endswith(".parquet") else path
+        assert (ROOT / "moves" / stage["wdir"] / in_git).is_file(), path
+    modules = {path.name for path in (ROOT / "src/stock_prediction/moves").glob("*.py")}
+    used = {Path(path).name for path in deps if path.startswith("src/stock_prediction/moves/")}
+    assert used == modules - {"__init__.py", "command.py", "why.py"}
+    settings = {str(command.SETTINGS), str(command.PROMPT), str(command.INVENTED)}
+    settings |= {str(command.REAL), str(command.COMPANIES), str(command.UNIVERSE)}
+    assert settings | {str(command.NEWS), str(command.SESSIONS)} <= set(deps)
 
 
 def test_the_script_is_declared() -> None:
