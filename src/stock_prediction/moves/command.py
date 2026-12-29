@@ -1,7 +1,7 @@
 """Command line entry point of `explain-moves`, run in the root of the repository.
 
-The logs of CI are public and the news belongs to the newspapers, so `grade` prints no title or
-summary. `why` is for a person at a terminal and quotes them.
+The logs of CI are public and the news belongs to the newspapers, so `grade` and `check` print no
+title or summary. `why` is for a person at a terminal and quotes them.
 """
 
 import argparse
@@ -16,6 +16,8 @@ from typing import Any
 import httpx
 
 from stock_prediction.moves.explain import Chooser, explain
+from stock_prediction.moves.gate import REPORT, GateError, compare, outdated
+from stock_prediction.moves.gate import describe as describe_comparison
 from stock_prediction.moves.grade import Grade, grade, newest_mention, say_nothing, summary
 from stock_prediction.moves.model import LanguageModel, ModelError, Ollama, Prompt, Settings
 from stock_prediction.moves.questions import Case, QuestionError, load_invented, load_real
@@ -111,6 +113,29 @@ def run_why(args: argparse.Namespace) -> None:
     print(describe(question, answer))
 
 
+def run_check(args: argparse.Namespace) -> None:
+    root = Path()
+    if changed := outdated(root):
+        raise GateError(
+            f"The score in {REPORT} is not of this version. Changed since: {', '.join(changed)}. "
+            "Run on a machine with a graphics card: uv run dvc repro moves/dvc.yaml"
+        )
+    # A wrong path must not look like a main without a score
+    if not args.main.is_dir():
+        raise GateError(f"{args.main} is not a folder")
+    if not (args.main / REPORT).exists():
+        print(f"There is nothing to compare with: main has no {REPORT}")
+        return
+    result = compare(args.main, root)
+    text = describe_comparison(result)
+    print(text)
+    if args.summary is not None:
+        with args.summary.open("a", encoding="utf-8") as file:
+            file.write(text + "\n")
+    if result.is_worse:
+        raise SystemExit(1)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="explain-moves")
     commands = parser.add_subparsers(required=True)
@@ -131,6 +156,15 @@ def build_parser() -> argparse.ArgumentParser:
     command.add_argument("--news", default="data/news", help="s3:// or a folder of save-news")
     command.add_argument("--prices", type=Path, default=Path("data/raw/prices_dnse.parquet"))
     command.set_defaults(run=run_why)
+
+    command = commands.add_parser("check", help="refuse a score that is outdated or below main")
+    command.add_argument(
+        "--main", type=Path, required=True, metavar="DIR", help="a checkout of main"
+    )
+    command.add_argument(
+        "--summary", type=Path, metavar="FILE", help="append the comparison to this file"
+    )
+    command.set_defaults(run=run_check)
     return parser
 
 
@@ -138,7 +172,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
     try:
         args.run(args)
-    except (QuestionError, ModelError, MaterializeError) as error:
+    except (QuestionError, ModelError, MaterializeError, GateError) as error:
         print(" ".join(str(error).split()))
         raise SystemExit(1) from None
 

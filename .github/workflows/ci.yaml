@@ -78,6 +78,31 @@ jobs:
       - run: uv sync --locked --project feature_store
       - run: uv run --directory feature_store --no-sync pytest
 
+  # The language model needs a graphics card, so its score is committed. This checks that the score
+  # belongs to this version, and that it is not clearly lower than on main
+  explanations:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: new
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: old
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: new/uv.lock
+      - working-directory: new
+        run: uv sync --locked
+      - working-directory: new
+        run: uv run --no-sync explain-moves check --main ../old --summary "$GITHUB_STEP_SUMMARY"
+
   secrets:
     runs-on: ubuntu-24.04
     timeout-minutes: 5

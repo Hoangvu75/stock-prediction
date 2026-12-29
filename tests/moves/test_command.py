@@ -21,6 +21,7 @@ from tests.moves import (
     write_yaml,
 )
 from tests.moves.fake_ollama import FakeOllama, write_model_files
+from tests.moves.test_gate import write_version
 
 
 @pytest.fixture
@@ -316,6 +317,92 @@ def test_a_mistake_about_why_is_one_line(
     assert "AWS_ENDPOINT_URL_S3" in failure(capsys, "why", "AAA", "--news", "s3://bucket/news")
 
 
+@pytest.fixture
+def main_version(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A checkout of main in which `b` fails. The command runs next to it, in `new`."""
+    write_version(tmp_path / "new", ["b"])
+    monkeypatch.chdir(tmp_path / "new")
+    return write_version(tmp_path / "old", ["b"])
+
+
+def test_check_passes_if_the_score_is_not_worse(
+    main_version: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_version(Path(), ["a"])
+
+    command.main(["check", "--main", str(main_version)])
+
+    out = capsys.readouterr().out
+    assert out.endswith("| 2 | 2 |\n\n**Not worse.** Now wrong: `a`. Now right: `b`.\n")
+
+
+def test_check_refuses_a_worse_score_and_appends_the_summary(
+    main_version: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_version(Path(), ["a", "b", "c"])
+    summary = Path("summary.md")
+    summary.write_text("Of the step before\n", encoding="utf-8")
+
+    with pytest.raises(SystemExit) as exit_info:
+        command.main(["check", "--main", str(main_version), "--summary", str(summary)])
+
+    assert exit_info.value.code == 1
+    out = capsys.readouterr().out
+    assert out.endswith("**Worse.** Now wrong: `a`, `c`.\n")
+    assert summary.read_text(encoding="utf-8") == "Of the step before\n" + out
+
+
+def test_check_does_not_compare_an_outdated_score(
+    main_version: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for path in ("moves/real.yaml", "moves/prompt.txt"):
+        Path(path).write_text("Secret", encoding="utf-8")
+
+    # Not even the folder of main is looked at
+    for folder in (str(main_version), "missing"):
+        out = failure(capsys, "check", "--main", folder, "--summary", "summary.md")
+        assert out == (
+            "The score in moves/report.json is not of this version. "
+            "Changed since: moves/prompt.txt, moves/real.yaml. "
+            "Run on a machine with a graphics card: uv run dvc repro moves/dvc.yaml\n"
+        )
+    assert not Path("summary.md").exists()
+
+
+def test_check_without_a_score_on_main(
+    main_version: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (main_version / "moves/report.json").unlink()
+
+    command.main(["check", "--main", str(main_version)])
+
+    out = capsys.readouterr().out
+    assert out == "There is nothing to compare with: main has no moves/report.json\n"
+
+
+def test_a_mistake_about_check_is_one_line(
+    main_version: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert failure(capsys, "check", "--main", "missing") == "missing is not a folder\n"
+
+    (main_version / "moves/real.yaml").write_text("questions: [Secret", encoding="utf-8")
+    out = failure(capsys, "check", "--main", str(main_version))
+    assert out == f"cannot read {main_version}/moves/real.yaml: ParserError\n"
+
+
+def test_check_prints_nothing_of_an_article(
+    main_version: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_version(Path(), ["d"], invented=["a", "d"])
+    assert "Secret" in Path("moves/invented.yaml").read_text(encoding="utf-8")
+
+    command.main(["check", "--main", str(main_version), "--summary", "summary.md"])
+
+    out = capsys.readouterr().out
+    assert "New questions: 1, passed: 0.\n\nNo longer asked: `b`.\n" in out
+    assert "Secret" not in out + Path("summary.md").read_text(encoding="utf-8")
+
+
 def test_the_score_belongs_to_every_file_that_it_depends_on() -> None:
     pipeline = yaml.safe_load((ROOT / "moves/dvc.yaml").read_text(encoding="utf-8"))
     [stage] = pipeline["stages"].values()
@@ -327,7 +414,7 @@ def test_the_score_belongs_to_every_file_that_it_depends_on() -> None:
         assert (ROOT / "moves" / stage["wdir"] / in_git).is_file(), path
     modules = {path.name for path in (ROOT / "src/stock_prediction/moves").glob("*.py")}
     used = {Path(path).name for path in deps if path.startswith("src/stock_prediction/moves/")}
-    assert used == modules - {"__init__.py", "command.py", "why.py"}
+    assert used == modules - {"__init__.py", "command.py", "gate.py", "why.py"}
     settings = {str(command.SETTINGS), str(command.PROMPT), str(command.INVENTED)}
     settings |= {str(command.REAL), str(command.COMPANIES), str(command.UNIVERSE)}
     assert settings | {str(command.NEWS), str(command.SESSIONS)} <= set(deps)
