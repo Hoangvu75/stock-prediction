@@ -24,8 +24,9 @@ commit=$(git rev-parse HEAD)
 tag=data-${session//-/}-${commit:0:7}
 git tag --force "$tag" >/dev/null
 
-# In this order: a tag without its data would be of no use
-dvc push
+# In this order: a tag without its data would be of no use. Only what a model is trained on: the news and
+# questions in data/moves are not in this checkout
+dvc push dvc.yaml data/raw/prices_dnse.parquet.dvc
 if [[ -n ${GITHUB_APP_ID:-} ]]; then
   # Only now, because the token lives one hour and a long upload could outlive it
   token_file=$(mktemp)
