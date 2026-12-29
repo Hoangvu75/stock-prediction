@@ -9,6 +9,8 @@ dist/
 .coverage
 coverage.xml
 /reports/.venv/
+/feature_store/.venv/
+/feature_store/local/
 
 # Data and models: versioned with DVC, never committed to Git
 /data/**

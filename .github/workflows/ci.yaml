@@ -29,6 +29,8 @@ jobs:
       - run: uv run --no-sync mypy
       - run: uv sync --locked --project reports
       - run: uv run --directory reports --no-sync mypy --strict
+      - run: uv sync --locked --project feature_store
+      - run: uv run --directory feature_store --no-sync mypy --strict
 
   test:
     runs-on: ubuntu-24.04
@@ -73,6 +75,8 @@ jobs:
           enable-cache: true
       - run: uv sync --locked --project reports
       - run: uv run --directory reports --no-sync pytest
+      - run: uv sync --locked --project feature_store
+      - run: uv run --directory feature_store --no-sync pytest
 
   secrets:
     runs-on: ubuntu-24.04
