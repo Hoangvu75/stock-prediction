@@ -480,7 +480,8 @@ Hỏi "vì sao mã X biến động", nhận câu trả lời lấy từ tin t�
 | 2. Bộ đề | 36 câu hỏi có đáp án, và cách chấm | ✅ |
 | 3. LLM trả lời | Hai model thi trên bộ đề, chọn theo điểm | ✅ |
 | 4. CI chặn | Pull request làm giảm điểm thì không qua | ✅ |
-| 5. Vận hành | Lưu vết từng câu trả lời, cảnh báo khi tin cũ | Đang làm |
+| 5. Vận hành | Chạy mỗi tối, lưu vết từng câu trả lời, từ chối trả lời khi tin cũ | ✅ |
+| **6. Vòng cải tiến** | **Câu sai được đánh dấu trên trace, thành câu hỏi mới, rồi mới sửa prompt** | **Tiếp theo** |
 
 **Xong khi:** câu trả lời có nguồn đúng, và prompt làm giảm điểm thì CI chặn.
 
@@ -560,4 +561,4 @@ Ghi chú: [notes/llm-explanations.md](notes/llm-explanations.md).
 - 2026-12-29: xong Phase 6. Pipeline hằng tuần chạy thật với token một giờ: đẩy tag `data-20261229-4e8ee6c`, train version 9 và mở pull request. Khóa SSH cũ đã xóa. `daily` có thêm bước cất dữ liệu khối ngoại, 183 phiên từ 08/04/2026. Đổi bản trên cluster: 1791/1791 lượt gọi được trả lời, số dự đoán không đổi.
 - 2026-12-29: mỗi version tự nói nó cần feature nào, nên thêm hay bỏ một feature không còn làm hỏng version đang chạy. Pull request đổi model có bảng điểm từ 10 seed. Bắt đầu Phase 7: Feast cho ra đúng những con số của bản tự làm, 75.593 dòng, chênh lệch lớn nhất là 0.
 - 2026-12-29: xong Phase 7. Quyết định giữ feature store tự làm, không chuyển sang Feast. Version 9 lên production, học dữ liệu đến 22/12.
-- 2026-12-29: bắt đầu Phase 8. Tin tức được lưu mỗi giờ. Bộ đề 36 câu có trước khi có LLM; với cùng một model, đổi prompt đưa điểm từ 23 lên 34. CI đã chặn một prompt cố tình làm tệ đi. Bỏ pgvector vì mỗi phiên chỉ có vài trăm tin.
+- 2026-12-29: bắt đầu Phase 8. Tin tức được lưu mỗi giờ. Bộ đề 36 câu có trước khi có LLM; với cùng một model, đổi prompt đưa điểm từ 23 lên 34. CI đã chặn một prompt cố tình làm tệ đi. Workflow `explain` chạy lần đầu trên cluster: 12 mã, 9 mã có lý do. Đổi bản: 1497/1497 lượt gọi được trả lời. Bỏ pgvector vì mỗi phiên chỉ có vài trăm tin.

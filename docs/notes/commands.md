@@ -27,6 +27,7 @@ MLflow chạy trên cluster, nên máy phải bật cluster và đặt biến `M
 | [14. API có nói đúng lời model không?](#14-api-có-nói-đúng-lời-model-không) | <http://grafana.localhost/d/model>, ô **Different answers** |
 | [15. Dữ liệu tối nay có gì lạ không?](#15-dữ-liệu-tối-nay-có-gì-lạ-không) | <http://grafana.localhost/d/model>, ô **Unusual features** |
 | [16. Có cảnh báo](#16-có-cảnh-báo) | <http://grafana.localhost> → **View alert rule** → **Runbook URL** |
+| [17. Vì sao mã này tăng giảm?](#17-vì-sao-mã-này-tăng-giảm) | <http://grafana.localhost/d/moves> → **open** ở cột **Trace** |
 
 Cluster tự dự đoán mỗi tối, và mỗi thứ Bảy tự làm việc 2 cùng phần `train`, `gate` của việc 3. Phần còn lại là của bạn: quyết định dùng model nào, xử lý khi hỏng, và thử cải tiến. Bạn chỉ còn tự gõ việc 2 và 3 khi luyện tập hoặc khi thử ý tưởng mới.
 
@@ -487,6 +488,24 @@ Mở <http://grafana.localhost>. **Critical alerts** thì làm ngay, vì API đa
 | `ModelNotMeasured` | `kubectl -n prod get pods` | Không |
 
 Nghĩa của từng cảnh báo, và vì sao ngưỡng là con số đó: [alerts.md](alerts.md).
+
+## 17. Vì sao mã này tăng giảm?
+
+Mở <http://grafana.localhost/d/moves>. Mỗi dòng là một mã tăng giảm từ 2% trở lên, kèm câu trích từ bài báo mà LLM cho là nguyên nhân. `no news explains it` là câu trả lời bình thường, không phải lỗi.
+
+Đọc một dòng thì hỏi hai câu: tin này có nói về công ty đó hoặc ngành của nó không? Nó có giải thích được **chiều** tăng hay giảm không? Thấy sai thì:
+
+1. Bấm **open** ở cột **Trace**, chọn bước `search`, xem 10 tin mà LLM đã đọc. Giờ ở đây là giờ UTC, cộng 7 để ra giờ Việt Nam.
+2. Đối chiếu với [bảng "hỏng ở đâu"](llm-explanations.md#trace-xem-câu-trả-lời-sai-ở-bước-nào).
+3. Quay lại bước `explain`, bấm **Assess**, **Add feedback**: `Name` là `correct`, `Value` là `False`, `Rationale` là lý do trong một câu.
+
+Máy tắt lúc 21:05 thì phiên đó không có lời giải thích. Chạy bù cho một phiên bất kỳ:
+
+```sh
+argo -n pipeline submit --from workflowtemplate/explain --entrypoint explain-session -p session=2026-12-29 --watch
+```
+
+Cách nó hoạt động, và điểm số đáng tin đến đâu: [llm-explanations.md](llm-explanations.md).
 
 ## Tự thực hành
 
@@ -1289,6 +1308,24 @@ Câu hỏi:
 - a. Không có lỗi nào. Chỉ dòng `known at` cho biết số là của 18/12, và `compare` báo 0 trên 33 mã giống. Trạng thái vẫn là `PRESENT` nếu bạn làm trước 01/01/2027; sau đó thì số này đã quá 14 ngày.
 - b. Lúc ghép dữ liệu để train, giá trị quá hạn thành ô trống: 31 dòng còn 0. Lúc API hỏi thì con số vẫn trả về, chỉ có trạng thái đổi thành `OUTSIDE_MAX_AGE`.
 - c. Không có đáp án duy nhất. Lý do tốt là lý do nói tới nhu cầu: có mấy nhóm dùng chung, dữ liệu có đến vào nhiều giờ khác nhau không, ai sẽ nuôi hệ thống đó. "Vì công ty lớn dùng" không phải là lý do.
+
+</details>
+
+**Bài 26. Chấm bài cho LLM.** Đọc [llm-explanations.md](llm-explanations.md) trước, từ mục "Trace". Bài này chỉ dùng trang web, và kết quả của bạn sẽ thành câu hỏi mới trong bộ đề.
+
+Mở <http://grafana.localhost/d/moves>, chọn phiên 2026-12-29. Có 12 mã, trong đó TCB đã được phân tích trong bài đọc.
+
+1. Đọc 11 mã còn lại. Tìm những câu bạn cho là sai hoặc không thuyết phục.
+2. Với mỗi câu, mở trace và trả lời: hỏng ở nguồn tin, ở bước tìm hay ở LLM?
+3. Đánh dấu trên trace như [mục 17](#17-vì-sao-mã-này-tăng-giảm), kể cả TCB.
+
+Đạt khi: bạn tìm được ít nhất một câu sai ngoài TCB và nói được nó hỏng ở bước nào.
+
+<details><summary>Đáp án (là ý kiến, bạn có thể không đồng ý)</summary>
+
+- **SSI**: LLM trích "Chứng khoán tăng mạnh từ đáy một năm rưỡi". Trong câu này "chứng khoán" là cả thị trường, không phải ngành công ty chứng khoán. LLM hiểu nhầm một từ có hai nghĩa. Đây là tin về cả thị trường, và cả thị trường tăng thì chưa giải thích được vì sao SSI tăng gấp đôi mức chung.
+- **TCX** và **VHM**: bài "Cổ phiếu chứng khoán hút tiền, bất động sản ngược chiều" đăng tối 28/12, kể lại phiên **28/12**. Nó không thể là lý do của phiên 29/12, dù đúng ngành và đúng chiều.
+- Cả ba đều hỏng ở bước LLM chọn tin. Riêng SSI, trong 10 tin không có tin nào tốt hơn, nên câu trả lời đúng là "không có tin nào".
 
 </details>
 
