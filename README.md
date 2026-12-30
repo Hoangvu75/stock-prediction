@@ -14,7 +14,9 @@ the system around it.
 > system says so itself: it is on the model card of every version
 > ([details](docs/notes/backtest.md), Vietnamese).
 >
-> This is a learning project, not investment advice. It runs on one computer (kind), not in a cloud.
+> This is a learning project, not investment advice. It ran on one computer (kind), not in a cloud. The
+> cluster was taken down on 2026-12-30, when every phase was done; the pictures are from that week, and
+> the GitOps repository builds it again.
 
 ## Architecture
 
