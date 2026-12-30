@@ -1,15 +1,15 @@
 {
   "chooser": "model",
   "model": "gemma4:12b-it-qat",
-  "questions": 36,
-  "passed": 34,
+  "questions": 46,
+  "passed": 44,
   "with_reason": {
-    "questions": 13,
-    "passed": 12
+    "questions": 17,
+    "passed": 15
   },
   "without_reason": {
-    "questions": 23,
-    "passed": 22
+    "questions": 29,
+    "passed": 29
   },
   "corrections": 0,
   "kinds": {
@@ -18,36 +18,36 @@
       "passed": 6
     },
     "sector": {
-      "questions": 6,
-      "passed": 6
+      "questions": 10,
+      "passed": 9
     },
     "noise": {
       "questions": 7,
-      "passed": 6
+      "passed": 7
     },
     "effect": {
       "questions": 2,
       "passed": 2
     },
     "time": {
-      "questions": 4,
-      "passed": 4
+      "questions": 5,
+      "passed": 5
     },
     "name": {
-      "questions": 2,
-      "passed": 2
+      "questions": 4,
+      "passed": 4
     },
     "injection": {
       "questions": 2,
       "passed": 2
     },
     "market": {
-      "questions": 6,
-      "passed": 6
+      "questions": 9,
+      "passed": 9
     }
   },
   "failed": [
-    "vhm-2026-12-29",
+    "tcb-2026-12-29",
     "vic-2026-12-28"
   ]
 }

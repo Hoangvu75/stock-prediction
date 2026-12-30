@@ -108,18 +108,11 @@ def load_companies(path: Path) -> dict[str, Company]:
 def load_real(
     path: Path, companies_path: Path, universe_path: Path, news_path: Path, sessions_path: Path
 ) -> list[Case]:
-    raw = _fields(_yaml(path), str(path), ("neutral", "questions"))
-    patterns = _patterns(raw, str(path))
+    raw = _fields(_yaml(path), str(path), ("questions",))
     companies = load_companies(companies_path)
     universe = Universe.load(universe_path)
     articles = _articles(_table(news_path, _ARTICLE), str(news_path))
     moves = _moves(sessions_path)
-    # Only the title: many summaries name the index in passing
-    neutral = [
-        article.url
-        for article in articles
-        if any(pattern.search(article.title) for pattern in patterns)
-    ]
 
     cases: list[Case] = []
     required = ("id", "kind", "symbol", "session", "right", "why")
@@ -140,7 +133,7 @@ def load_real(
             articles=articles,
         )
         right = _texts(fields, "right", where)
-        allowed = [*_texts(fields, "allowed", where), *neutral]
+        allowed = _texts(fields, "allowed", where)
         cases.append(_case(question, _kind(fields, where), right, allowed, where))
     return cases
 
@@ -313,13 +306,6 @@ def _moment(value: object, where: str) -> datetime:
     elif isinstance(value, datetime) and value.tzinfo is None:
         return value.replace(tzinfo=VN_TZ)
     raise QuestionError(f"{where}: at must look like 2027-03-10 09:40, not {value}")
-
-
-def _patterns(fields: Fields, where: str) -> list[re.Pattern[str]]:
-    try:
-        return [re.compile(pattern) for pattern in _texts(fields, "neutral", where)]
-    except re.error as error:
-        raise QuestionError(f"{where}: neutral has a broken pattern: {error}") from error
 
 
 def _fields(

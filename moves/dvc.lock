@@ -21,16 +21,16 @@ stages:
       size: 3677
     - path: moves/invented.yaml
       hash: md5
-      md5: 968324ea13a0ed3d928d8104a8e704e6
-      size: 10558
+      md5: 98867d2b426320c34da649accf22de0a
+      size: 11858
     - path: moves/prompt.txt
       hash: md5
-      md5: 905522f6d9db12f9c1d8744bdecacd72
-      size: 1502
+      md5: dd8e26f8644b560e6b0ddf421fa658c8
+      size: 1784
     - path: moves/real.yaml
       hash: md5
-      md5: a68a2790375c5df61b021dfcdb1f3eda
-      size: 5142
+      md5: 2e2db1ebfa2a99e15512846616f144e0
+      size: 6351
     - path: moves/settings.yaml
       hash: md5
       md5: a84b8fd9841c755c64a35b885315d6e9
@@ -49,10 +49,10 @@ stages:
       size: 15708
     - path: src/stock_prediction/moves/questions.py
       hash: md5
-      md5: 8734efb747a2286a5d0bf2887709a68d
-      size: 14398
+      md5: bc2321bc2dd7fed17cfd27cd829329d8
+      size: 13843
     outs:
     - path: moves/report.json
       hash: md5
-      md5: 58efeb31b293c4e69c53c9a5d7a779f4
-      size: 819
+      md5: 6b096aa284ef2915f38aa525bc365c4a
+      size: 820

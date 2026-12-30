@@ -20,7 +20,7 @@ from stock_prediction.moves.questions import (
 )
 from tests.moves import (
     BEFORE,
-    NEUTRAL,
+    MARKET,
     OTHER,
     RIGHT,
     ROOT,
@@ -200,8 +200,10 @@ def test_a_real_question_has_every_field(tmp_path: Path) -> None:
     assert asked.company == Company("AAA", "Triple A", ("Triple A", "3A"), "bank")
     assert (asked.session, asked.previous_session) == (SESSION, BEFORE)
     assert asked.move == -5.0
-    assert [article.url for article in asked.articles] == [RIGHT, NEUTRAL, OTHER]
+    assert [article.url for article in asked.articles] == [RIGHT, MARKET, OTHER]
     assert asked.articles[0].published_at == at(SESSION, 9)
+    # News about the whole market is not allowed unless the question says so
+    assert case.key == Key("cause", frozenset({RIGHT}), frozenset())
 
 
 def test_a_company_without_other_names_is_called_by_its_symbol(tmp_path: Path) -> None:
@@ -252,20 +254,12 @@ def test_a_member_without_a_price_does_not_count(tmp_path: Path) -> None:
     assert (case.question.median, case.question.down, case.question.of) == (-3.0, 2, 2)
 
 
-def test_a_neutral_pattern_reads_only_the_title(tmp_path: Path) -> None:
-    write_real(tmp_path)
+def test_allowed_news_of_a_real_question(tmp_path: Path) -> None:
+    write_real(tmp_path, {**real_question(), "allowed": [RIGHT, OTHER]})
 
     [case] = real(tmp_path)
 
-    assert case.key == Key("cause", frozenset({RIGHT}), frozenset({NEUTRAL}))
-
-
-def test_right_wins_over_neutral_and_allowed(tmp_path: Path) -> None:
-    write_real(tmp_path, {**real_question(), "right": [NEUTRAL], "allowed": [NEUTRAL, OTHER]})
-
-    [case] = real(tmp_path)
-
-    assert case.key == Key("cause", frozenset({NEUTRAL}), frozenset({OTHER}))
+    assert case.key == Key("cause", frozenset({RIGHT}), frozenset({OTHER}))
 
 
 @pytest.mark.parametrize(
@@ -332,11 +326,11 @@ def test_a_session_before_the_first_membership_is_refused(tmp_path: Path) -> Non
     assert "aaa-day: membership is unknown" in message(lambda: real(tmp_path))
 
 
-def test_a_broken_neutral_pattern_is_refused(tmp_path: Path) -> None:
+def test_an_unknown_field_beside_the_real_questions_is_refused(tmp_path: Path) -> None:
     write_real(tmp_path)
-    write_yaml(tmp_path / "moves/real.yaml", {"neutral": ["("], "questions": []})
+    path = write_yaml(tmp_path / "moves/real.yaml", {"neutral": [], "questions": []})
 
-    assert "neutral has a broken pattern" in message(lambda: real(tmp_path))
+    assert message(lambda: real(tmp_path)) == f"{path}: unknown neutral"
 
 
 @pytest.mark.parametrize("name", ["news", "sessions"])
@@ -373,7 +367,7 @@ def test_a_table_with_wrong_types_is_refused(tmp_path: Path) -> None:
 def test_the_committed_invented_questions() -> None:
     cases = load_invented(ROOT / "moves/invented.yaml")
 
-    assert len(cases) == 19
+    assert len(cases) == 21
     assert {case.key.kind for case in cases} == set(KINDS)
     passed = {result.case.question.id for result in grade(cases, say_nothing) if result.passed}
     assert passed == {case.question.id for case in cases if not case.key.right}

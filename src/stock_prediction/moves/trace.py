@@ -16,6 +16,7 @@ import mlflow
 from mlflow.entities import SpanType
 from mlflow.tracing.constant import SpanAttributeKey, TokenUsageKey
 
+from stock_prediction.data.sources import VN_TZ
 from stock_prediction.moves.explain import Answer, Question, explain
 from stock_prediction.moves.model import Chat, LanguageModel, Search
 from stock_prediction.tracking import image_commit
@@ -122,7 +123,7 @@ def _searching(step: Search) -> Iterator[None]:
                     "number": number,
                     "url": article.url,
                     "title": article.title,
-                    "published_at": article.published_at.isoformat(),
+                    "published_at": article.published_at.astimezone(VN_TZ).isoformat(),
                 }
                 for number, article in enumerate(step.given, start=1)
             ]

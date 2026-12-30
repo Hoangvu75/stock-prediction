@@ -16,7 +16,7 @@ COMPANY = Company("XFLY", "Biển Xanh", ("Biển Xanh", "MB"), "hàng không")
 # A real question of a small index: AAA, BBB and CCC are members on the session, DDD is not any more
 MEMBERS = ["AAA", "BBB", "CCC"]
 RIGHT = "https://alpha.test/right"
-NEUTRAL = "https://alpha.test/neutral"
+MARKET = "https://alpha.test/market"
 OTHER = "https://alpha.test/other"
 
 
@@ -49,9 +49,9 @@ def question(*articles: Article, move: float = -6.2, median: float = -0.3) -> Qu
 
 def news_table() -> pd.DataFrame:
     rows = [
-        (RIGHT, "AAA loses its largest customer", "The index is VN-Index", at(SESSION, 9)),
-        (NEUTRAL, "VN-Index falls", "Made-up summary", at(SESSION, 10)),
-        (OTHER, "Made-up title", "VN-Index and AAA", at(SESSION, 11)),
+        (RIGHT, "AAA loses its largest customer", "Made-up summary", at(SESSION, 9)),
+        (MARKET, "VN-Index falls", "Made-up summary", at(SESSION, 10)),
+        (OTHER, "Made-up title", "Made-up summary of AAA", at(SESSION, 11)),
     ]
     table = pd.DataFrame(rows, columns=["url", "title", "summary", "published_at"])
     table["published_at"] = table["published_at"].dt.tz_convert("UTC")
@@ -98,10 +98,7 @@ def write_table(path: Path, table: pd.DataFrame) -> Path:
 
 def write_real(folder: Path, *questions: object) -> None:
     """Every file that the real questions need, where the command looks for it."""
-    write_yaml(
-        folder / "moves/real.yaml",
-        {"neutral": ["VN-Index", "ch(ứ|u)ng"], "questions": list(questions) or [real_question()]},
-    )
+    write_yaml(folder / "moves/real.yaml", {"questions": list(questions) or [real_question()]})
     companies = {symbol: {"names": [], "business": "bank"} for symbol in [*MEMBERS, "DDD", "EEE"]}
     companies["AAA"] = {"names": ["Triple A", "3A"], "business": "bank"}
     write_yaml(folder / "config/companies.yaml", companies)

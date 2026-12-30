@@ -4,6 +4,7 @@ import logging
 import subprocess
 import sys
 from collections.abc import Callable
+from datetime import UTC
 from pathlib import Path
 
 import mlflow
@@ -24,7 +25,8 @@ AWAY = "http://127.0.0.1:9"
 Traces = Callable[[], list[Trace]]
 
 LATE = article("https://alpha.test/late", "Biển Xanh lỗ", "Lỗ 5 tỷ.", at(SESSION, 16))
-EARLY = article("https://alpha.test/early", "Giá dầu tăng", "Text", at(SESSION, 8))
+# In UTC, as the stored news is; a trace shows Vietnam time
+EARLY = article("https://alpha.test/early", "Giá dầu tăng", "Text", at(SESSION, 8).astimezone(UTC))
 # After the last hour that counts
 IGNORED = article("https://alpha.test/ignored", "Too late", "", at(SESSION, 22))
 ASKED = question(LATE, IGNORED, EARLY)
