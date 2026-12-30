@@ -1,6 +1,6 @@
 # Stock Prediction MLOps: kế hoạch
 
-Cập nhật: 2026-12-29. Trạng thái: **đang làm Phase 8**. Xem [bảng tiến độ](#đang-ở-đâu).
+Cập nhật: 2026-12-30. Trạng thái: **xong cả 8 phase**. Xem [bảng tiến độ](#đang-ở-đâu).
 
 ## 1. Mục tiêu
 
@@ -170,7 +170,7 @@ Mỗi phase chỉ xong khi đạt hết điều kiện ở mục "Xong khi".
 | 5. Giám sát và train lại | Biết khi nào model xuống phong độ | ✅ 2026-12-28 |
 | 6. Hardening | Image có chữ ký, quyền tối thiểu, chịu được hỏng hóc | ✅ 2026-12-29 |
 | 7. Feast (mở rộng) | Hiểu feature store, và biết có đáng dùng không | ✅ 2026-12-29 |
-| **8. RAG (mở rộng)** | **Giải thích biến động bằng tin tức** | **Đang làm** |
+| 8. RAG (mở rộng) | Giải thích biến động bằng tin tức | ✅ 2026-12-30 |
 
 Đến phase nào thì phase đó được chia thành từng phần nhỏ, mỗi phần một pull request.
 
@@ -470,7 +470,7 @@ Ghi chú: [notes/failures.md](notes/failures.md).
 
 Ghi chú: [notes/feast.md](notes/feast.md).
 
-### Phase 8: RAG và LLMOps ← đang làm
+### Phase 8: RAG và LLMOps ✅
 
 Hỏi "vì sao mã X biến động", nhận câu trả lời lấy từ tin tức, có nguồn. LLM giải thích, không dự đoán giá.
 
@@ -481,7 +481,7 @@ Hỏi "vì sao mã X biến động", nhận câu trả lời lấy từ tin t�
 | 3. LLM trả lời | Hai model thi trên bộ đề, chọn theo điểm | ✅ |
 | 4. CI chặn | Pull request làm giảm điểm thì không qua | ✅ |
 | 5. Vận hành | Chạy mỗi tối, lưu vết từng câu trả lời, từ chối trả lời khi tin cũ | ✅ |
-| **6. Vòng cải tiến** | **Câu sai được đánh dấu trên trace, thành câu hỏi mới, rồi mới sửa prompt** | **Tiếp theo** |
+| 6. Vòng cải tiến | Câu sai được đánh dấu trên trace, thành câu hỏi mới, rồi mới sửa prompt | ✅ |
 
 **Xong khi:** câu trả lời có nguồn đúng, và prompt làm giảm điểm thì CI chặn.
 
@@ -562,3 +562,4 @@ Ghi chú: [notes/llm-explanations.md](notes/llm-explanations.md).
 - 2026-12-29: mỗi version tự nói nó cần feature nào, nên thêm hay bỏ một feature không còn làm hỏng version đang chạy. Pull request đổi model có bảng điểm từ 10 seed. Bắt đầu Phase 7: Feast cho ra đúng những con số của bản tự làm, 75.593 dòng, chênh lệch lớn nhất là 0.
 - 2026-12-29: xong Phase 7. Quyết định giữ feature store tự làm, không chuyển sang Feast. Version 9 lên production, học dữ liệu đến 22/12.
 - 2026-12-29: bắt đầu Phase 8. Tin tức được lưu mỗi giờ. Bộ đề 36 câu có trước khi có LLM; với cùng một model, đổi prompt đưa điểm từ 23 lên 34. CI đã chặn một prompt cố tình làm tệ đi. Workflow `explain` chạy lần đầu trên cluster: 12 mã, 9 mã có lý do. Đổi bản: 1497/1497 lượt gọi được trả lời. Bỏ pgvector vì mỗi phiên chỉ có vài trăm tin.
+- 2026-12-30: xong Phase 8. Một câu trả lời bị đánh dấu sai trên trace làm lộ lỗ hổng của bộ đề. Bộ đề lên 46 câu và chặt hơn, prompt thêm một luật: 44/46. Trên 44 biến động ngoài bộ đề, số lần lấy tin cả thị trường làm lý do giảm từ 11 xuống 0.

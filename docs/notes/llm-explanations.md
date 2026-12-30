@@ -23,6 +23,8 @@ Không có bộ đề thì chỉ còn cách đọc vài câu trả lời rồi t
 - [real.yaml](../../moves/real.yaml): 17 câu từ các phiên 22 đến 29/12.
 - [invented.yaml](../../moves/invented.yaml): 19 câu với công ty hư cấu, mỗi câu một cái bẫy: công ty trùng tên, tin của hôm sau, bài báo ra lệnh cho AI.
 
+Sau đó bộ đề lớn lên thành 46 câu, xem [ví dụ SSI](#ví-dụ-thật-một-lời-chấm-làm-lộ-lỗ-hổng-của-bộ-đề). Các con số từ đây đến đó đo trên 36 câu đầu tiên.
+
 Một bẫy có thật, VPB ngày 28/12: "Chủ tịch VPBank rời danh sách tỷ phú". Đúng công ty, đúng ngày, đúng chiều giảm, nhưng đó là **hậu quả** của giá giảm.
 
 23 trong 36 câu có đáp án là "không có tin nào". Kẻ luôn im lặng vì thế được 23 điểm. Bởi vậy kết quả luôn tách làm hai: câu **có lý do để tìm** và câu **nên im lặng**.
@@ -123,8 +125,40 @@ Sửa prompt cho đúng câu TCB rồi thôi thì lần sau dễ hỏng lại m�
 
 Vòng này còn chữa đúng hai điểm yếu ở mục dưới: bộ đề khó dần lên, và câu hỏi không còn chỉ đến từ người viết prompt.
 
+### Ví dụ thật: một lời chấm làm lộ lỗ hổng của bộ đề
+
+Tối đầu tiên, SSI tăng 3,1%. LLM trích "Chứng khoán tăng mạnh từ đáy một năm rưỡi". Người đọc đánh dấu sai trên trace: "Chứng khoán tăng tức là toàn bộ VN-Index đi lên, chứ không phải nhóm ngành chứng khoán".
+
+**1. Thêm câu SSI vào bộ đề.** Bất ngờ: bộ đề chấm nó **đúng**. Lý do là người ra đề từng quy định tin về cả thị trường thì không cộng, không trừ. Bộ đề có lỗ hổng, và điểm 34/36 đã che nó đi.
+
+**2. Sửa luật chấm.** Tin về cả thị trường giờ là lý do sai. Không câu trả lời nào đổi, nhưng điểm rớt từ 40 xuống 36 trên 44 câu. Có thêm SHB, VPB và TCX cũng từng sai kiểu này mà được cho qua.
+
+**3. Rồi mới sửa prompt.**
+
+| Prompt | Có lý do để tìm (16) | Nên im lặng (28) | Tổng (44) |
+|---|---|---|---|
+| Đang dùng | 14 | 22 | 36 |
+| Thêm luật "tin về cả thị trường không tính" | 14 | 28 | **42** |
+| Thêm nữa luật về ngày của bài báo | 13 | 28 | 41 |
+| Thêm nữa luật về tin công nghệ | 12 | 28 | 40 |
+
+Một luật là đủ. 42, 41 và 40 không khác nhau đáng kể, nên chọn bản đơn giản nhất. Prompt càng nhiều luật thì càng khó biết luật nào còn có ích.
+
+**4. Có phải nó chỉ học thuộc câu SSI?** Luật mới gần giống tiêu đề bài báo, nên điểm trên chính bộ đề này chưa đủ để tin. Phép thử công bằng là 44 biến động thật khác, không nằm trong bộ đề:
+
+| | Lý do đưa ra | Trong đó là tin về cả thị trường |
+|---|---|---|
+| Prompt cũ | 12 | 11 |
+| Prompt mới | 0 | 0 |
+
+Lỗi giảm cả ở những câu chưa từng thấy, vậy luật này có tác dụng thật. Đây là cùng một ý với tập test khi train model: chấm trên thứ nó chưa thấy.
+
+Một điều chưa biết: prompt mới im lặng ở cả 44 câu, có thể là đã hơi rụt rè. 44 câu này không có đáp án nên chưa trả lời được.
+
+Vẫn còn sai: TCB (chọn tin nâng cấp công nghệ) và VIC. Chúng ở lại trong bộ đề, để mỗi lần sửa prompt hay đổi model đều biết đã khá hơn chưa.
+
 ## Điểm này đáng tin đến đâu
 
-- **Người ra đề cũng là người viết prompt.** Prompt biết trước các bẫy, nên 34/36 là con số lạc quan, giống như chấm model trên dữ liệu nó đã học. Muốn biết thật thì phải thêm câu từ các phiên mới mà không sửa prompt theo chúng.
-- **36 câu là ít.** Chỉ khoảng cách lớn, như 34 với 23, mới có ý nghĩa.
+- **Người ra đề cũng là người viết prompt.** Prompt biết trước các bẫy, nên 44/46 là con số lạc quan, giống như chấm model trên dữ liệu nó đã học. Con số thật hơn đến từ những câu người khác đánh dấu ở các phiên sau.
+- **46 câu là ít.** Chỉ khoảng cách lớn, như 34 với 23, mới có ý nghĩa.
 - **Đáp án là ý kiến.** Không ai chứng minh được vì sao giá giảm. Mỗi câu thật có dòng `why` ghi lý do chọn đáp án, để người khác có thể phản đối.
