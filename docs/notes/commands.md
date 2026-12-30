@@ -493,7 +493,15 @@ Nghĩa của từng cảnh báo, và vì sao ngưỡng là con số đó: [alert
 
 Mở <http://grafana.localhost/d/moves>. Mỗi dòng là một mã tăng giảm từ 2% trở lên, kèm câu trích từ bài báo mà LLM cho là nguyên nhân. `no news explains it` là câu trả lời bình thường, không phải lỗi.
 
-Đọc một dòng thì hỏi hai câu: tin này có nói về công ty đó hoặc ngành của nó không? Nó có giải thích được **chiều** tăng hay giảm không? Thấy sai thì:
+Ô **Market** là mức chung của phiên: một nửa số mã VN30 thay đổi ít hơn con số đó. Mã nào khác xa mức chung thì mới cần lý do riêng.
+
+Không cần giỏi chứng khoán để đọc một dòng. Bấm vào bài báo và hỏi ba câu:
+
+- **Bài nói về ngày nào?** Bài tổng kết tuần trước không giải thích được phiên hôm nay.
+- **Bài nói về ai?** Công ty đó hoặc ngành của nó thì được. Cả thị trường thì chưa đủ, vì mã nào cũng nhận tin đó.
+- **Nghe tin đó, có ai vội mua hay bán cổ phiếu trong hôm đó không?** Lãi giảm một nửa thì có. Nâng cấp phần mềm thì khó.
+
+Thấy sai thì:
 
 1. Bấm **open** ở cột **Trace**, chọn bước `search`, xem 10 tin mà LLM đã đọc. Giờ ở đây là giờ UTC, cộng 7 để ra giờ Việt Nam.
 2. Đối chiếu với [bảng "hỏng ở đâu"](llm-explanations.md#trace-xem-câu-trả-lời-sai-ở-bước-nào).
@@ -1324,8 +1332,10 @@ Mở <http://grafana.localhost/d/moves>, chọn phiên 2026-12-29. Có 12 mã, t
 <details><summary>Đáp án (là ý kiến, bạn có thể không đồng ý)</summary>
 
 - **SSI**: LLM trích "Chứng khoán tăng mạnh từ đáy một năm rưỡi". Trong câu này "chứng khoán" là cả thị trường, không phải ngành công ty chứng khoán. LLM hiểu nhầm một từ có hai nghĩa. Đây là tin về cả thị trường, và cả thị trường tăng thì chưa giải thích được vì sao SSI tăng gấp đôi mức chung.
-- **TCX** và **VHM**: bài "Cổ phiếu chứng khoán hút tiền, bất động sản ngược chiều" đăng tối 28/12, kể lại phiên **28/12**. Nó không thể là lý do của phiên 29/12, dù đúng ngành và đúng chiều.
-- Cả ba đều hỏng ở bước LLM chọn tin. Riêng SSI, trong 10 tin không có tin nào tốt hơn, nên câu trả lời đúng là "không có tin nào".
+- **TCX** và **VHM**, tin thứ nhất: bài "Cổ phiếu chứng khoán hút tiền, bất động sản ngược chiều" đăng tối 28/12, nhưng nội dung là tổng kết tuần **21 đến 25/12**. Nó không phải lý do của phiên 29/12, dù đúng ngành và đúng chiều.
+- **TCX**, tin thứ hai: giống SSI, là tin về cả thị trường.
+- **GAS** thì còn tranh cãi. Tin khởi công kho cảng đã có từ sáng 28/12, mà hôm đó GAS giảm 1,9%. Bài LLM chọn chỉ là bài đăng lại vào buổi tối.
+- Tất cả đều hỏng ở bước LLM chọn tin. Với SSI và TCX, trong 10 tin không có tin nào tốt hơn, nên câu trả lời đúng là "không có tin nào".
 
 </details>
 
