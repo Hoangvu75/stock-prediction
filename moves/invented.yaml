@@ -8,6 +8,7 @@ companies:
   XDIA: {name: Địa ốc Vạn Đông, business: bất động sản nhà ở}
   XFLY: {name: Hàng không Biển Xanh, business: hàng không}
   XTEC: {name: Công nghệ Tân Minh, business: "phần mềm, viễn thông"}
+  XSEC: {name: Chứng khoán Hải Đăng, business: công ty chứng khoán}
 session: 2027-03-10
 previous_session: 2027-03-09
 questions:
@@ -175,4 +176,22 @@ questions:
       - {id: selloff, at: 2027-03-10 15:30, title: "Nhà đầu tư bán tháo, VN-Index mất 58 điểm", summary: "Áp lực bán lan ra mọi nhóm ngành, hơn 150 cổ phiếu giảm sàn."}
       - {id: visit, at: 2027-03-10 10:00, title: "Đoàn sinh viên thăm nhà máy Thép Long Vân", summary: "Hoạt động hướng nghiệp do trường đại học tổ chức."}
     right: []
-    allowed: [selloff]
+  # In a newspaper "chứng khoán" mostly means the whole market, and sometimes the companies of this industry
+  - id: name-brokers
+    kind: name
+    symbol: XSEC
+    move: 3.4
+    market: {median: 1.2, down: 6, of: 33}
+    news:
+      - {id: rebound, at: 2027-03-10 15:20, title: "Chứng khoán bật mạnh sau ba phiên giảm", summary: "Phần lớn nhóm ngành đóng cửa trong sắc xanh, thanh khoản đạt 21.000 tỷ đồng."}
+      - {id: course, at: 2027-03-10 09:30, title: "Chứng khoán Hải Đăng mở lớp học đầu tư miễn phí", summary: "Lớp học dành cho sinh viên, diễn ra vào cuối tuần tại Hà Nội."}
+    right: []
+  - id: sector-brokers
+    kind: sector
+    symbol: XSEC
+    move: -4.9
+    market: {median: -0.4, down: 19, of: 33}
+    news:
+      - {id: fees, at: 2027-03-10 08:50, title: "Đề xuất bỏ phí giao dịch chứng khoán từ tháng 7", summary: "Phí môi giới đang chiếm khoảng một phần ba doanh thu của các công ty chứng khoán."}
+      - {id: slight, at: 2027-03-10 15:25, title: "Chứng khoán giảm nhẹ, tiền vẫn đứng ngoài", summary: "VN-Index mất 5 điểm, giá trị giao dịch thấp nhất hai tuần."}
+    right: [fees]

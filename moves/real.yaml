@@ -4,16 +4,6 @@
 # Nobody can prove why a price moved. `right` is news that a careful reader would accept as a likely reason;
 # `why` says how the label was chosen, so that it can be disputed.
 
-# News about the whole market. Naming it neither helps nor harms: the answer already says how the market moved
-neutral:
-  - VN-Index
-  - Nhịp đập Thị trường
-  - Vietstock (Daily|Weekly)
-  - chứng quyền|phái sinh
-  - Chứng khoán (Tuần|có thể|tăng mạnh)
-  - Góc nhìn|Theo dấu dòng tiền
-  - Hơn 70 cổ phiếu|tháo chạy cuối phiên|cú lao dốc
-  - Wall Street|chứng khoán thế giới
 questions:
   - id: bsr-2026-12-28
     kind: cause
@@ -122,7 +112,56 @@ questions:
     symbol: VHM
     session: 2026-12-29
     right: []
-    allowed: [https://vietstock.vn/2026/12/co-phieu-chung-khoan-hut-tien-bat-dong-san-nguoc-chieu-830-1528459.htm]
+    allowed: [https://cafef.vn/vi-sao-thi-truong-bat-dong-san-suy-giam-nhanh-trong-nam-2026-18826122918483444.chn]
     why: >-
-      VHM fell while the market rose, but its news is about land and new projects. That money left property stocks the
-      day before is a fair remark, found by a model and not by the author of this question.
+      VHM fell while the market rose, but its news is about land and new projects. Half as many sales of homes is a fair
+      remark about its business, although it was written after the close. The article about money that left property
+      stocks sums up the week of 21 to 25 December.
+  - id: tcb-2026-12-29
+    kind: sector
+    symbol: TCB
+    session: 2026-12-29
+    right: [*banks1, *banks2]
+    why: Foreign investors bought banks. A new core banking system is good news, but nobody buys the stock that day for it.
+  - id: acb-2026-12-29
+    kind: sector
+    symbol: ACB
+    session: 2026-12-29
+    right: [*banks1, *banks2]
+    why: Foreign investors bought banks, and there is no other news of ACB.
+  - id: mbb-2026-12-29
+    kind: sector
+    symbol: MBB
+    session: 2026-12-29
+    right: [*banks1, *banks2]
+    why: Foreign investors bought banks, and there is no other news of MBB.
+  - id: ssi-2026-12-29
+    kind: name
+    symbol: SSI
+    session: 2026-12-29
+    right: []
+    why: In the title "Chứng khoán tăng mạnh" the word means the whole market, not the companies that SSI is one of.
+  - id: tcx-2026-12-29
+    kind: time
+    symbol: TCX
+    session: 2026-12-29
+    right: []
+    why: The article about money for the brokers sums up the week of 21 to 25 December. The other one is about the whole market.
+  - id: mch-2026-12-29
+    kind: market
+    symbol: MCH
+    session: 2026-12-29
+    right: []
+    why: The market rose, and there is no news of the company.
+  - id: vnm-2026-12-29
+    kind: market
+    symbol: VNM
+    session: 2026-12-29
+    right: []
+    why: The market rose. The article about VNM is an analysis of its costs and competitors, without news.
+  - id: hpg-2026-12-29
+    kind: market
+    symbol: HPG
+    session: 2026-12-29
+    right: []
+    why: The market rose, and there is no news of the company.
