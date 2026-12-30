@@ -67,7 +67,7 @@ Trọng tâm là học MLOps. Model đơn giản, hệ thống quanh nó phải 
 
 ![Sơ đồ kiến trúc](architecture.svg)
 
-Giải thích từng bước nằm trong [README](../README.md#planned-architecture). Ba điểm không vẽ trong hình: pipeline hằng ngày chạy bằng CronWorkflow vào chiều tối các ngày giao dịch, giờ Việt Nam; mọi thành phần nhận secret từ Vault qua Vault Secrets Operator; và MLflow cũng lưu file model ở R2.
+Giải thích từng bước nằm trong [README](../README.md#architecture). Hai điểm không vẽ trong hình: mọi thành phần nhận secret từ Vault qua Vault Secrets Operator; và câu trả lời của `explain` cũng nằm trong PostgreSQL, để Grafana đọc.
 
 ### Bốn nguyên tắc
 

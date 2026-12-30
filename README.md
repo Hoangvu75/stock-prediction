@@ -1,33 +1,134 @@
 # Stock Prediction MLOps
 
-A production-style MLOps system that forecasts 5-session returns for the stocks in Vietnam's VN30 index.
-It runs on Kubernetes and is deployed entirely through GitOps.
+[![CI][ci-badge]][ci-workflow]
 
-The model is deliberately simple. The focus is the system around it: data validation, versioning,
-automated training, canary releases, monitoring and retraining.
+This system forecasts how the 30 stocks of Vietnam's VN30 index will move over the next 5 trading
+sessions. The model is retrained every week, served over HTTP and watched every day; everything
+runs on Kubernetes and is deployed by GitOps. The model is simple on purpose; the project is about
+the system around it.
 
-> **Status:** All 8 phases are done: the pipeline runs locally from price ingestion to predictions, and a local Kubernetes cluster runs MLflow, Vault, database backups and monitoring through GitOps. Pipelines in the cluster predict every trading day, fill in the sessions they missed, and train a new model every weekend. KServe serves the model over HTTP, PostgreSQL holds the latest features, and an API answers with the prediction of a stock symbol and records every answer. A pull request chooses the model in production, after staging has checked it, and a new model can answer a share of the requests first. The weekly pipeline opens that pull request itself and compares the new model with the current one, but only a person can merge it. Every evening the pipeline scores the predictions whose real prices are known by now, and computes each answer of the API again to check that both say the same. It also compares the features of each evening with the ones that the model learned from, to notice when the data drifts, and draws both with Evidently. Alerts tell when the features are old or broken, when the market has changed, and when the API fails, and each one names what to do. Training early after such a change was measured on eight years and brought nothing, so the weekly schedule stays. Two practice incidents, each solved from its symptoms alone, led to a database that refuses features which the pipeline did not predict, and to a pipeline that predicts only with the model version approved in Git. Every model version carries a model card, the cluster runs only images that the CI signed, network rules admit only the callers each service needs, and the API keeps answering when a pod or the database is lost. The same features also ran through Feast on a developer's machine: the numbers are identical, and the feature store built here stays. Every evening a language model on the local graphics card reads the news and quotes the article that may explain each large move. It is graded on questions with known answers, CI refuses a change that lowers its score, and each answer keeps a trace in MLflow, where a reader can mark it as wrong.
+> **Does it make money? No.**
 >
-> The model ranked stocks slightly better than chance on 2022–2025, but showed no skill in the final check on 2026 ([details](docs/notes/backtest.md), Vietnamese).
+> On 2022-2025 it ranked the stocks slightly better than chance (rank_ic 0.042, where 0 is chance
+> and 1 is perfect). On 2026, which was kept aside until the end, it showed no skill (-0.005). The
+> system says so itself: it is on the model card of every version
+> ([details](docs/notes/backtest.md), Vietnamese).
 >
-> This is a learning project, not investment advice.
+> This is a learning project, not investment advice. It runs on one computer (kind), not in a cloud.
 
-## Planned architecture
+## Architecture
 
-![Architecture: daily and training pipelines, serving, GitOps delivery and platform services on Kubernetes](docs/architecture.svg)
+![Architecture of the system on Kubernetes: serving, the daily and weekly pipelines, news and explanations, GitHub delivery, and platform services, with numbered steps 1 to 11](docs/architecture.svg)
 
-1. After the market closes, Argo Workflows downloads the day's prices.
-2. Pandera checks them. Bad data stops the run before anything is written.
-3. One shared package computes the features.
-4. Batch predictions go to PostgreSQL.
-5. Every week, or when a person starts it, training runs on a dataset that DVC freezes in Cloudflare R2.
-6. MLflow registers every trained model. Only one that passes the quality gate may go further.
-7. The pipeline opens a pull request with the new model version. It never deploys by itself.
-8. After the merge, Argo CD rolls the model out on KServe: staging checks it, then production follows. A share of
-   the requests can go to it first.
-9. Users call the API, which reads the latest features from PostgreSQL and logs each prediction there.
-10. Every evening the features are compared with the ones that the model learned from, and Evidently draws both.
-    When they drift apart, an alert says whether it looks like a fault or like the market.
+1. Every trading day at 19:00, Argo Workflows downloads the prices. Pandera checks them and stops
+   the run before anything is written if they are wrong. One shared package computes the features,
+   the approved model predicts, and the last step checks the day.
+2. Prices, features and predictions are kept in Cloudflare R2.
+3. The newest features and predictions go to PostgreSQL, for the API.
+4. Every Saturday the weekly pipeline downloads the prices again and freezes the exact dataset with
+   DVC, so any model can be traced to its data.
+5. It trains a new version and registers it in MLflow. Seven checks decide whether the version may
+   go further.
+6. It opens a pull request that changes one version number for staging and production. It never
+   deploys by itself.
+7. A person merges, and Argo CD applies it.
+8. Staging loads the version from MLflow first. A smoke test asks it for all 30 stocks and compares
+   each answer with the model file. Production follows only if all are equal.
+9. Users call the API. It reads the features from PostgreSQL, asks the model on KServe, and records
+   each answer.
+10. Every hour, news headlines and summaries are collected from 18 RSS feeds.
+11. At 21:05 on trading days, a language model on the local GPU explains the stocks that moved 2% or
+    more by quoting one of the articles found for it, or says that no news explains it.
+
+Images are built, scanned and signed by GitHub Actions. The cluster runs them by digest, and Kyverno
+refuses unsigned ones.
+
+## A tour
+
+### A pull request decides which model is live
+
+The pipeline wrote this pull request for version 9. It says in plain words that the scores differ
+by less than noise, so the score does not say which one to run. A person decides, and merging is
+the only way into production. Rollback is `git revert`.
+
+![A GitHub comment from the model pipeline comparing version 8 and version 9: the same rank_ic and mae, a note that the scores differ by less than noise, and the top five stocks of each version](docs/images/model-pull-request.png)
+
+### Is the model better? Nobody can tell
+
+When a change touches features, parameters, data or libraries, CI trains the old and the new recipe
+10 times each with the same seeds and comments the result. The seed alone moves the score between
+0.038 and 0.048, so one training proves nothing.
+
+![A GitHub Actions comment titled "Is the model better?", with a table of rank_ic for main and the pull request after 10 trainings, ending with "Nobody can tell"](docs/images/is-the-model-better.png)
+
+### Every version says what it is not good for
+
+Training writes this card into the registry: what the model learned from, how good it is, and what
+nobody should use it for. The tags show that it passed the gate and staging.
+
+![The MLflow registry page for version 9 of vn30-return-5d, with a description of what the model is for, a list of uses to avoid, and tags for the gate, staging and champion](docs/images/model-card.png)
+
+### Pipelines run without anybody
+
+Daily, weekly, news and explanation runs start on their own. Running a day again gives the same
+result. Missed sessions are filled in with the model that was approved on that day.
+
+![The Argo Workflows list of recent runs: daily, weekly, news and explanation workflows, each marked as succeeded](docs/images/pipeline-runs.png)
+
+### A new model can take a share of the calls first
+
+An exercise used version 3 as the canary. It got 10.1% of the calls. The two versions are compared
+by errors, speed and the predictions themselves.
+
+![A dashboard table and charts comparing version 5 as main with version 3 as canary: call counts, error rates, response times, and calls per second for each version](docs/images/canary.png)
+
+### Every answer is checked again at night
+
+The API can answer quickly and still be wrong, so the pipeline computes each recorded answer again.
+Of 26,271 answers, 3 differed, and all three came from faults planted on purpose in exercises. The
+lower table compares the features of the evening with the ones that the model learned from.
+
+![A dashboard with 26,271 answers of the API, 3 different answers in red, a table of where the API and the pipeline disagree, and a table of how usual each feature was on 2026-12-29](docs/images/answers-checked.png)
+
+### Drift raises an alert, not a training
+
+The chart shows feature rsi_14 on 2026-12-29 (red) against the sessions the model learned from
+(grey), drawn by Evidently. It looks different, yet there is no alert: the limit was measured on
+usual evenings of the past. Drift does not start a training, because that was tried on past years
+first: a model that was one year old did no worse ([details](docs/notes/weekly-pipeline.md)).
+
+![An Evidently chart titled Drift in column rsi_14: red bars for the current distribution sit to the left of the grey bars for the reference, and the header says data drift was not detected](docs/images/drift.png)
+
+### A language model that must quote its source
+
+Why did a stock move? The model may only pick articles and quote them. Code checks every quote
+against the article, and replaces a changed one by the headline. "No news explains it" is a valid
+answer. What the model read and said is kept as a trace in MLflow. A pull request that changes the
+prompt must bring its grades on 46 questions, and CI refuses it when they are clearly worse. Quotes
+and headlines are blurred here because the articles belong to the news sites.
+
+![A dashboard for session 2026-12-29 listing stocks that moved, with blurred quotes and headlines, some rows saying no news explains it, and a link to each trace](docs/images/moves.png)
+
+### Git is the state of the cluster
+
+Nobody applies manifests by hand. Argo CD keeps 19 applications, the whole platform and the model
+itself, equal to what the [GitOps repository](https://github.com/Hoangvu75/stock-prediction-gitops) says.
+
+![The Argo CD applications list, with the health filter showing 19 healthy applications and the sync filter showing 19 synced](docs/images/argocd.png)
+
+## What was measured
+
+| Question | Result | Details |
+|---|---|---|
+| What happens when a pod dies while the API gets 10 calls a second? | API or model pod: no call lost. Gateway: about 1 second of failed calls | [failures.md](docs/notes/failures.md) |
+| What if the database is deleted under load? | 4,048 of 4,048 calls answered at 50 calls a second | [failures.md](docs/notes/failures.md) |
+| Does a better score mean a better model? | Only by more than 0.005: the seed alone moves it that much | [is-it-better.md](docs/notes/is-it-better.md) |
+| Does retraining more often help? | No: a one-year-old model was no worse | [weekly-pipeline.md](docs/notes/weekly-pipeline.md) |
+| Does the prompt matter for the language model? | 23 of 36 questions right with a plain prompt, 34 with rules, same model | [llm-explanations.md](docs/notes/llm-explanations.md) |
+| Would the predictions earn money after costs? | No: -15.2% a year on 2026, against -12.2% for holding all 30 stocks | [backtest.md](docs/notes/backtest.md) |
+| How are incidents handled? | Two practice incidents, solved from the symptoms alone, each ended in a new safeguard | [incidents.md](docs/notes/incidents.md) |
+
+The notes are in Vietnamese. They explain each idea from zero, with the numbers of this project.
 
 ## Design principles
 
@@ -35,82 +136,36 @@ automated training, canary releases, monitoring and retraining.
 2. **One feature package** is shared by training, batch prediction and the API, which prevents training/serving skew.
 3. **Every model is traceable** to a Git commit, an image digest and a DVC data version.
 4. **Pipelines are idempotent.** Re-running a day gives the same result.
+5. **Tools must earn their place.** Feast was tried on the real features and left out: PostgreSQL
+   and one step of the pipeline already do that job here ([feast.md](docs/notes/feast.md)).
 
-## Run it locally
+## Built with
 
-Requires [uv](https://docs.astral.sh/uv/). Downloading prices also needs an API key from a [DNSE](https://www.dnse.com.vn/)
-account: set `DNSE_API_KEY` and `DNSE_API_SECRET`, or store them in `~/.config/stock-prediction/dnse.env`.
+| Job | Tools |
+|---|---|
+| Data | Pandera, DVC, Cloudflare R2, PostgreSQL with CloudNativePG |
+| Model | LightGBM, Optuna, MLflow |
+| Pipelines | Argo Workflows |
+| Serving | KServe, FastAPI, Cilium Gateway |
+| Delivery | GitHub Actions, Argo CD, Terraform, Cosign, Kyverno |
+| Operations | Prometheus, Alertmanager, Grafana, Evidently, Vault, cert-manager |
+| Language model | Ollama, Gemma 4 12B, bge-m3 |
+
+## Try it
+
+Prices, features, walk-forward scores and a backtest, without a cluster and without the private data:
 
 ```sh
+git clone https://github.com/Hoangvu75/stock-prediction.git
+cd stock-prediction
 uv sync
-uv run pre-commit install
-uv run stock-prediction ingest                  # DNSE, the primary source
-uv run stock-prediction ingest --source yahoo   # for cross-checking only
-uv run stock-prediction compare
-uv run stock-prediction validate                # writes data/validated/, or fails with a report
-uv run stock-prediction features                # writes features and the target to data/features/
-uv run stock-prediction evaluate                # walk-forward scores of LightGBM and the baselines, recorded in MLflow
-uv run stock-prediction backtest                # what trading the predictions would have earned after costs
-uv run dvc repro                                # the four steps above, skipping what has not changed
-uv run stock-prediction tune                    # optional: searches hyperparameters with Optuna, writes params.yaml
-uv run stock-prediction train                   # registers a new LightGBM version; needs a clean Git tree
-uv run stock-prediction gate --version 1        # the checks a version must pass before it is used
-uv run stock-prediction propose --version 1 --dry-run   # compares it with the champion, in plain words
-uv run stock-prediction promote --version 1 --unserved  # makes it the champion, also used to roll back
-uv run stock-prediction predict                 # 5-session forecasts by the champion
-uv run stock-prediction save-news --to data/news   # optional: stores finance news from public RSS feeds
-uv run explain-moves grade --by newest --only invented  # grades answers to "why did this stock move?"
-uv run explain-moves grade --by model           # the same for a language model on an Ollama server, see moves/settings.yaml
-uv run explain-moves why BSR                    # news that may explain the last move, from data/news and the prices
-uv run explain-moves why BSR --trace            # the same, and keeps in MLflow what the model read and said
-uv run explain-moves nightly --session 2027-03-10 --source s3://stock-prediction-daily  # explains every move of 2% or more, stores the answers in PostgreSQL and a trace of each in MLflow
-uv run explain-moves check --main ../main       # what CI asks: is the committed score of this version, and not clearly below main's?
+uv run stock-prediction ingest
+uv run dvc repro
 ```
 
-Runs and models go to the MLflow server of the cluster (see
-[stock-prediction-gitops](https://github.com/Hoangvu75/stock-prediction-gitops)) when this is set, and can be browsed at
-the same address:
-
-```sh
-export MLFLOW_TRACKING_URI=http://mlflow.localhost
-```
-
-Without it, they go to `mlflow.db` and `mlruns/` in this directory. To browse those, start MLflow and open
-<http://localhost:5000>. The variable turns off
-background workers that this project does not need, which saves about 2 GB of memory.
-
-```sh
-MLFLOW_SERVER_ENABLE_JOB_EXECUTION=false uv run mlflow server --workers 1
-```
-
-Prices are never committed. Git only holds their hashes (`*.dvc` and `dvc.lock`); the data is in a private
-Cloudflare R2 bucket. With access to it, `uv run dvc pull` restores the exact data of any commit. Without access, start
-with `ingest`, which downloads the latest prices. Yahoo data is for personal use only.
-
-## Tests
-
-```sh
-uv run pytest
-```
-
-The tests that copy sessions into PostgreSQL need a database. Without `PGHOST` they are skipped. Start one with:
-
-```sh
-docker run --rm -d --name test-postgres -p 127.0.0.1:55432:5432 -e POSTGRES_PASSWORD=test postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
-export PGHOST=127.0.0.1 PGPORT=55432 PGUSER=postgres PGPASSWORD=test PGDATABASE=postgres
-```
-
-## Container image
-
-Every merge to `main` publishes `ghcr.io/hoangvu75/stock-prediction`, tagged with the commit; the cluster uses it by
-digest. Before that, CI runs the whole pipeline on made-up prices inside the image and blocks vulnerabilities that have
-a fix. To do the same here:
-
-```sh
-commit=$(git rev-parse HEAD)
-docker build --build-arg GIT_COMMIT="$commit" --tag stock-prediction .
-tests/image.sh stock-prediction "$commit"
-```
+`ingest` needs the API key of a free [DNSE](https://www.dnse.com.vn/) account, in `DNSE_API_KEY` and
+`DNSE_API_SECRET`. Everything else is in [docs/development.md](docs/development.md).
+The cluster is built from the [GitOps repository](https://github.com/Hoangvu75/stock-prediction-gitops).
 
 ## Repositories
 
@@ -120,4 +175,7 @@ tests/image.sh stock-prediction "$commit"
 | [`stock-prediction-gitops`](https://github.com/Hoangvu75/stock-prediction-gitops) | Desired state of the cluster, synced by Argo CD |
 | [`stock-prediction-terraform`](https://github.com/Hoangvu75/stock-prediction-terraform) | Cloud resources outside the cluster: object storage in Cloudflare R2 |
 
-The full roadmap, tool choices and their reasons are in [docs/PLAN.md](docs/PLAN.md) (Vietnamese).
+The roadmap, tool choices and reasons are in [docs/PLAN.md](docs/PLAN.md) (Vietnamese).
+
+[ci-badge]: https://github.com/Hoangvu75/stock-prediction/actions/workflows/ci.yaml/badge.svg?branch=main
+[ci-workflow]: https://github.com/Hoangvu75/stock-prediction/actions/workflows/ci.yaml
