@@ -1,6 +1,6 @@
 # Stock Prediction MLOps: kế hoạch
 
-Cập nhật: 2026-12-30. Trạng thái: **xong cả 8 phase**. Xem [bảng tiến độ](#đang-ở-đâu).
+Cập nhật: 2026-12-30. Trạng thái: **xong cả 8 phase**. Xem [bảng tiến độ](#đang-ở-đâu), hoặc [ôn lại toàn bộ](notes/review.md).
 
 ## 1. Mục tiêu
 
